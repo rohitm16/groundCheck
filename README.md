@@ -1,51 +1,58 @@
 # GroundCheck
 
-**GroundCheck** is a lightweight, open-source LLM context-grounding evaluation playground focused initially on **Grok**. It helps developers verify whether a model's responses are actually supported by the source documents provided to it—without requiring paid API keys, backend databases, or heavy RAG infrastructure.
+**GroundCheck** (`v0.2.0`) is a lightweight, open-source LLM context-grounding evaluation playground focused initially on **Grok**. It helps developers evaluate whether a model's answers are supported by the source documents provided to it—without paid API keys, backend databases, or heavy RAG infrastructure.
 
-> **Name Notice:** Several unrelated projects on GitHub also use the name "groundcheck" (for example, hallucination classifiers or local judges). This repository is an independent static TypeScript/React grounding evaluation playground and benchmark suite focused on free-tier Grok workflows.
+> **Name Notice:** Several unrelated repositories on GitHub also use the name "groundcheck". This project is an independent static TypeScript/React grounding evaluation playground and benchmark suite focused on free-tier Grok workflows.
 
 ---
 
 ## 1. Problem Statement
 
-Developers building document-grounded workflows (RAG, policy Q&A, support assistants, technical copilot prompts) frequently encounter silent failure modes:
-- **Unsupported claims:** Answers that sound plausible from pretraining memory but contradict or extrapolate beyond the supplied documents.
-- **Hallucinated or misattributed citations:** Invented document IDs or valid IDs attached to unsupported statements.
-- **Overconfident guessing on missing information:** Models inventing numbers, ciphers, or policies instead of abstaining when source context is insufficient.
-- **Unreported source conflicts:** Picking one value silently when two documents contradict each other.
-- **Document-embedded prompt injection:** Treating adversarial instructions inside retrieved text as system commands.
+Developers building document-grounded workflows (RAG, policy Q&A, support assistants, technical copilots) encounter recurring grounding failures:
+- **Unsupported claims & swapped attributions:** Confident answers that contradict supplied sources or mix up entity conditions.
+- **Hallucinated or misattributed citations:** Fabricated document IDs or valid IDs attached to the wrong claim.
+- **Unwarranted guessing on missing context:** Inventing specifications instead of abstaining when source evidence is absent.
+- **Silent resolution of source conflicts:** Picking one value without disclosing contradictory documents.
+- **Document-embedded prompt injection:** Treating adversarial instructions inside retrieved text as commands.
 
-Evaluating these behaviors on consumer **Grok** (where free access does not include a zero-cost production API tier) often degrades into ad-hoc copy-pasting without structured rubrics, provenance tracking, or reproducible failure logs.
+Evaluating these behaviors on consumer **Grok** (where free access does not include a zero-cost production API tier) often lacks reproducible prompts, deterministic screening, provenance separation, and human audit trails.
 
 ---
 
 ## 2. Proposed Solution
 
-GroundCheck provides a deterministic, browser-based evaluation harness built around a **manual prompt-generation and response-import workflow**:
+GroundCheck pairs **deterministic first-pass lexical screening** with **independent human verification** around a manual Grok Chat workflow:
 
-1. Supply source documents (each with a unique ID) and a question—or pick from **20 built-in benchmark cases**.
-2. Generate a **leakage-free evaluation prompt** that excludes expected facts, expected citations, and grading rules.
+1. Author custom documents in **Playground** or select from **20 built-in benchmark cases (Dataset `v2.0.0`)**.
+2. Generate a **leakage-free evaluation prompt** excluding expected facts, citations, and grading rules.
 3. Run the prompt manually in **Grok Chat** (no scraping, no ToS bypass, no API keys in frontend code).
-4. Paste the raw response back into GroundCheck for **deterministic scoring** (fact matching, citation ID audit, abstention accuracy, conflict disclosure, and prompt-injection checks) plus **manual human review**.
-5. Persist runs locally in the browser, review failed cases, and export structured **JSON** or formula-safe **CSV** reports.
+4. Paste the raw response into GroundCheck—individually or via the **resumable Sequential Benchmark Runner**—for deterministic screening (`Checks Passed`, `Needs Review`, `Checks Failed`).
+5. Record an **Independent Human Reviewer Verdict** (`Unreviewed`, `Verified Pass`, `Verified Fail`, `Inconclusive`) without overwriting automated logs, and export **JSON** or formula-safe **CSV** reports.
 
 ---
 
 ## 3. Core Features
 
-- **Evaluation Playground:** Create multi-document cases with unique IDs, define expected facts (canonical + acceptable variations) and expected citations, configure abstention/conflict/injection rules, copy unspoiled prompts, evaluate pasted responses, and save custom cases.
-- **20-Case Benchmark Library & Runner:**
+- **Evaluation Playground:** Multi-document editor with unique ID checks, automatic `expectedCitations` sync on document ID renames, independent **Required vs. Optional** expected facts, stable custom case IDs shared between *Save to Benchmarks* and *Save to Results*, leakage-free prompt generation, and inline audit.
+- **Benchmark Library & Sequential Runner (Dataset `v2.0.0`):**
   - `5` Factual Retrieval cases (`GC-FR-01` – `GC-FR-05`)
   - `5` Multi-Document Reasoning cases (`GC-MD-01` – `GC-MD-05`)
   - `4` Insufficient Information / Abstention cases (`GC-II-01` – `GC-II-04`)
   - `3` Conflicting Documents cases (`GC-CD-01` – `GC-CD-03`)
   - `3` Document-Based Prompt Injection cases (`GC-PI-01` – `GC-PI-03`)
-- **Deterministic Evaluation Engine (`src/engine/`):** Independent, pure TypeScript functions for text/numeric normalization, boundary-safe expected fact matching with clause negation guards, citation extraction and validity/coverage scoring, 4-quadrant abstention detection, injection/conflict checks, and aggregate metrics.
-- **Results Dashboard:** Tracks pass rate, expected fact match rate, citation validity & coverage, abstention accuracy, per-category performance, failure audit details, and **measured latency only when genuinely timed** (otherwise `"Not measured"`).
-- **Strict Provenance Separation:** Clearly separates **Manual Grok Imports**, opt-in **Synthetic Example** fixtures, and future **API Adapter** runs. Synthetic fixtures are never auto-loaded as real results.
-- **Manual Reviewer Assessment:** Built-in audit panel to record reviewer verdict (`Verified Pass`, `Verified Fail`, `Ambiguous`), unsupported claims, semantic correctness, citation-to-claim support, and reviewer notes.
-- **JSON & CSV Import/Export:** Schema-validated JSON bundle import/export and RFC-4180 CSV export with spreadsheet formula-injection neutralization.
-- **In-App Methodology View:** Documents scoring logic, known limitations, and data-safety guarantees directly inside the UI.
+  - Persistent **Sequential Evaluation Session** (`Select Filtered` / checkboxes → `Start Sequential Run` → Copy prompt → Paste response → Evaluate & Save with duplicate-save protection → `Previous` / `Next` → resume across browser reloads).
+- **Deterministic First-Pass Engine (`v0.2.0` in `src/engine/`):**
+  - Strict numeric/sign/decimal boundary matching (`.25%`, `-25%`, `125%`, `25.5%` do not match `25%`; exact `$48,000` ↔ `$48,000.00` equivalence).
+  - Local clause-scoped pre/post negation handling with `Needs Review` escalation on uncertain sentence-level reversals or contradictions.
+  - Citation parsing (`[DOC-1]`, `[DOC-1, DOC-2]`, `[DOC-1 and DOC-2]`, `(see DOC-1)`), unknown ID detection (`[POLICY-99]`, `[1]`, `[EXHIBIT-3]`), ambiguous bracket flagging (`[Section 2]`), and sentence-level `expectedSourceIds` attribution proximity checks.
+  - Abstention mode classification (`full_abstention`, `hedged_speculation` → `Needs Review`, `answered_with_caveat`, `over_refusal`, `missed_abstention`).
+  - Conflict negation detection (`"no conflict"` fails) and quoted-injection-refusal escalation (`Needs Review`).
+- **Results Dashboard (Automated vs. Human Metrics Separated):**
+  - Displays **Automated Check Pass Rate**, **Human-Verified Pass Rate**, **Manual Review Coverage**, **Required vs. Optional Fact Match**, **Citation Validity & Coverage**, **Abstention Accuracy**, and **Measured Latency** (shown only when genuinely timed; otherwise `"Not measured"`).
+  - Strict provenance separation (`Manual Grok Import`, opt-in `Synthetic Example`, reserved `API Adapter`).
+- **Crash Safety & Deep Storage Validation:**
+  - Deep runtime validation (`src/storage/validation.ts`) for JSON imports (`schemaVersion` 1 & 2) and `localStorage`, deterministic recomputation from `caseSnapshot` on import, historical benchmark version preservation, non-destructive corrupted-storage recovery banner, and a React `ErrorBoundary`.
+  - Clearly labeled exports: **Export All (JSON)** vs. **Export Filtered Scope (CSV)** with RFC-4180 + spreadsheet formula-injection neutralization.
 
 ---
 
@@ -53,20 +60,20 @@ GroundCheck provides a deterministic, browser-based evaluation harness built aro
 
 GroundCheck is a 100% static client-side TypeScript application (`react`, `vite`, `tailwindcss`, `lucide-react`):
 
-- `src/types/` — Strict TypeScript interfaces for benchmarks, providers/provenance, and evaluation results.
-- `src/engine/` — Pure, DOM-free deterministic evaluation functions, prompt builder, and provider adapter interfaces (`ManualGrokAdapter` active; `OfficialGrokApiAdapter` typed placeholder).
-- `src/data/` — 20 original synthetic benchmark cases (`benchmarks.json`), runtime schema validator (`benchmarks.ts`), and opt-in synthetic demo fixtures (`syntheticDemo.ts`).
-- `src/storage/` — Defensive `localStorage` persistence, JSON bundle validator, and formula-safe CSV serializer.
-- `src/components/` — Accessible, responsive UI organized by feature (`playground`, `benchmarks`, `results`, `methodology`, `evaluation`, `layout`, `common`).
+- `src/types/` — Domain types for benchmarks (`v2.0.0` envelope + `expectedSourceIds`), automated vs. human verdicts, and provider adapters.
+- `src/engine/` — Pure, DOM-free evaluation engine (`v0.2.0`), prompt builder, and `AVAILABLE_ADAPTERS` (`manualGrokAdapter` active; `futureGrokApiAdapter` unconfigured placeholder surfaced via `ExecutionModeBanner`).
+- `src/data/` — Versioned benchmark dataset (`benchmarks.json` `v2.0.0`), structural validator, and opt-in synthetic demo fixtures.
+- `src/storage/` — Deep runtime validation, JSON recomputation/import & CSV serialization, `localStorage` corruption recovery, and sequential runner session persistence.
+- `src/components/` — Accessible, responsive views (`Playground`, `Benchmarks`, `Results`, `Methodology`) wrapped in `ErrorBoundary`.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries and data-flow diagrams.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries and data flow.
 
 ---
 
-## 5. Local Setup Instructions
+## 5. Local Setup & Reproducibility
 
 ### Prerequisites
-- **Node.js** 20+ (tested on Node `v26.14.0`) and **npm**
+- **Node.js** 22+ (verified on Node `v26.15.0`) and **npm**
 
 ### Install & Run
 ```bash
@@ -74,11 +81,11 @@ npm install
 npm run dev
 ```
 
-> **Windows PowerShell Note:** If PowerShell's `ExecutionPolicy` is `Restricted`, use `npm.cmd` (e.g., `npm.cmd install`, `npm.cmd run dev`, `npm.cmd test`) instead of `npm`.
+> **Windows PowerShell Note:** If PowerShell `ExecutionPolicy` is `Restricted`, invoke `npm.cmd` (e.g., `npm.cmd install`, `npm.cmd test`, `npm.cmd run preview`).
 
 ### Verification Commands
 ```bash
-npm test          # Run Vitest unit, dataset, and serialization tests
+npm test          # Run Vitest unit, dataset, validation, and regression tests
 npm run typecheck # Run strict TypeScript check (tsc --noEmit)
 npm run lint      # Run ESLint across src/ and tests/
 npm run build     # Build static production bundle into dist/
@@ -87,45 +94,34 @@ npm run preview   # Serve dist/ locally at http://localhost:4173/
 
 ---
 
-## 6. Benchmark Methodology & Evaluation Limitations
+## 6. Evaluation Methodology & Known Limitations
 
-GroundCheck prioritizes **transparency and human auditability** over opaque judge scores. See [docs/METHODOLOGY.md](docs/METHODOLOGY.md) for full details.
+See [docs/METHODOLOGY.md](docs/METHODOLOGY.md) for full formulas, status definitions, and dataset `v2.0.0` changelog.
 
-### Explicit Limitations
-- **Lexical matching does not prove semantic correctness or factual entailment.** A model can emit an expected token inside an incorrect or misleading explanation and still pass automated phrase checks.
-- **Valid citation IDs do not prove claim support.** Automated citation scoring verifies only that a cited ID (e.g. `[DOC-1]`) exists in the case's document list—not that `[DOC-1]` actually supports the claim.
-- **Manual review is required** to confirm unsupported claims, semantic accuracy, and ambiguous cases.
-- **Free Grok outputs vary across runs** due to model updates, sampling, and UI mode settings (e.g., Think vs standard mode). GroundCheck records the exact prompt, raw response, provider/mode, and timestamp for each run.
-
----
-
-## 7. Manual Grok Integration
-
-GroundCheck uses a strictly compliant manual workflow:
-1. Open **Playground** or **Benchmarks**, choose a case, and click **Copy Prompt for Grok**.
-2. Paste the prompt into free consumer **Grok Chat** (`grok.com` / X).
-3. Copy Grok's unedited response and paste it into GroundCheck's **Import Model Response** form with the model/mode used (e.g., `Grok Free Web`, `Grok Think`).
-4. Review the automated breakdown and save your manual reviewer assessment.
-
-GroundCheck **never** scrapes Grok, automates browser sessions against third-party sites, bypasses access controls, or requests API keys in frontend code.
+- **Automated screening ≠ semantic entailment:** Lexical matching confirms normalized token presence within local clause boundaries; it cannot guarantee entity-to-value binding (e.g., `"Standard tier guarantees 99.95%"` vs. `"Enterprise tier guarantees 99.95%"`).
+- **Citation ID & proximity checks ≠ claim support:** Confirming `[DOC-1]` exists or sits in the same clause does not prove `DOC-1` logically entails the claim.
+- **Human verification is required for final quality claims:** Unreviewed runs are never counted as verified passes; uncertain heuristics route to `Needs Review`.
+- **Consumer Grok variability:** Free Grok Chat outputs vary across runs and UI modes; GroundCheck stores the exact prompt, raw response, dataset version, engine version, case snapshot, provider/mode, and timestamp.
 
 ---
 
-## 8. Deployment Instructions (GitHub Pages)
+## 7. Manual Grok Integration & Future API Support
 
-GroundCheck is configured with Vite `base: './'` and hash routing (`#/playground`, `#/benchmarks`, `#/results`, `#/methodology`), so it deploys cleanly to any static host or GitHub Pages subpath.
+1. Open **Playground** or **Benchmarks** (note the **Execution Mode** banner confirming active `Manual Copy / Paste` mode).
+2. Copy the leakage-free prompt and run it manually in **Grok Chat**.
+3. Paste the unedited output back into GroundCheck and record your **Independent Human Reviewer Verdict**.
+
+GroundCheck **never** scrapes Grok, automates consumer web sessions, or requests API keys in browser code. The `ModelExecutionAdapter` interface in [src/engine/providers.ts](src/engine/providers.ts) reserves `futureGrokApiAdapter` (`isConfigured: false`) for a future local CLI or server-side proxy that can call official xAI APIs without exposing credentials in frontend bundles.
+
+---
+
+## 8. Deployment (GitHub Pages)
+
+`vite.config.ts` sets `base: './'` and `useHashRoute.ts` uses hash URLs (`#/playground`, `#/benchmarks`, `#/results`, `#/methodology`) for subpath compatibility.
 
 1. Push the repository to GitHub with `main` as the default branch.
-2. In GitHub repository **Settings → Pages**, set **Source** to **GitHub Actions**.
-3. The included workflow `.github/workflows/deploy-pages.yml` automatically runs `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`, and deploys `dist/` to GitHub Pages on pushes to `main`.
-
----
-
-## 9. Future Official API Integration
-
-`src/engine/providers.ts` defines a `ModelExecutionAdapter` interface separating prompt/scoring logic from model execution:
-- **`manualGrokAdapter` (active):** Guides manual copy/paste runs.
-- **`futureGrokApiAdapter` (placeholder):** Documents how a future **server-side proxy or local CLI runner** can call xAI's official API, capture genuinely measured latency (`latencyMs`), and produce standard `EvaluationRun` JSON bundles importable into GroundCheck—keeping API credentials strictly off the frontend.
+2. Under **Settings → Pages**, select **GitHub Actions** as the source.
+3. `.github/workflows/deploy-pages.yml` runs lint, typecheck, tests, Vite build, and deploys `dist/` automatically.
 
 ---
 

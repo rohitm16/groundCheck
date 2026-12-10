@@ -1,28 +1,24 @@
 # GroundCheck Roadmap
 
-## Completed — v0.1.0 (MVP)
-- Pure deterministic TypeScript evaluation engine (`normalize`, `facts`, `citations`, `abstention`, `rules`, `promptBuilder`, `evaluate`).
-- 20 original synthetic benchmark cases across 5 categories (`5/5/4/3/3`).
-- React + TypeScript + Tailwind CSS dashboard (`Playground`, `Benchmarks`, `Results`, `Methodology`).
-- Manual Grok prompt-copy and response-import workflow (zero scraping, zero frontend API keys).
-- Strict provenance separation (`manual_import`, opt-in `synthetic_example`, reserved `api_adapter`).
-- Manual reviewer assessment workflow for semantic correctness and unsupported claims.
-- Validated JSON bundle import/export and formula-safe CSV export.
-- GitHub Actions CI (`lint`, `typecheck`, `test`, `build`) and GitHub Pages static deployment workflow.
+## Completed — `v0.1.0` (Initial MVP & Audit)
+- Pure deterministic evaluation engine, 20 seed cases (`5/5/4/3/3`), React/Tailwind dashboard, manual Grok workflow, JSON/CSV export, GitHub Actions CI & Pages deployment, and independent technical audit (`docs/AUDIT_REPORT.md`).
+
+## Completed — `v0.2.0` (Remediation & Hardening Release)
+- Deep runtime validation for JSON imports and `localStorage`, recomputation from `caseSnapshot` on import, historical dataset version preservation, corrupted-storage non-destructive recovery, and React `ErrorBoundary`.
+- Engine correctness fixes: strict numeric prefix/decimal boundaries, exact currency `.00` equivalence, local clause-scoped negation, independent Required vs. Optional facts, expanded citation extraction + unknown ID detection + `expectedSourceIds` attribution checks, natural/hedged/caveat abstention handling, negated conflict checks, and quoted injection refusal triage.
+- Three-state Automated Screening (`Checks Passed`, `Needs Review`, `Checks Failed`) cleanly separated from four-state Human Verdicts (`Unreviewed`, `Verified Pass`, `Verified Fail`, `Inconclusive`).
+- Benchmark Dataset `v2.0.0` (clarified `GC-II-03`, source-justified variations, `expectedSourceIds`, indirect injection framing).
+- Persistent Sequential Benchmark Runner with duplicate-save protection, custom case ID linking, doc-ID rename citation sync, export scope labels, `ExecutionModeBanner`, and `vitest@5.1.2` upgrade (`0` audit vulnerabilities).
 
 ---
 
 ## Post-MVP Milestones
 
 ### Milestone 1 — Local CLI Runner & Official Grok API Adapter (Optional)
-- Add a lightweight Node.js CLI (`groundcheck-cli`) implementing `ModelExecutionAdapter` (`src/engine/providers.ts`) for developers who acquire paid xAI API access.
-- Measure genuine end-to-end API latency (`latencyMs`) and export `schemaVersion: 1` JSON bundles (`provenance: "api_adapter"`) directly viewable in the static Results Dashboard.
-- Support multi-model comparison (e.g., Grok vs other OpenAI-compatible endpoints) using the exact same deterministic scoring engine.
+- Node.js CLI implementing `ModelExecutionAdapter` (`src/engine/providers.ts`) for users with official xAI API credentials, capturing genuine network latency and exporting `schemaVersion: 2` JSON bundles importable into GroundCheck.
 
-### Milestone 2 — Expanded Public Benchmark Suites
-- Expand beyond 20 seed cases with domain-specific packs (financial tables, legal clauses, multi-hop code/API changelogs, subtle temporal contradictions).
-- Publish community-contributed, reproducible Grok evaluation result bundles (`manual_import`) with full manual reviewer audits.
+### Milestone 2 — Expanded Benchmark Packs & Multi-Run Comparison
+- Additional domain-specific benchmark packs (tabular financial QA, temporal policy revisions, code/API diffs) and side-by-side comparison across Grok modes or model versions.
 
-### Milestone 3 — Enhanced Audit & Reporting
-- Side-by-side diff view comparing two runs of the same case (e.g., standard Grok vs Grok Think, or before/after prompt updates).
-- Markdown summary report export alongside JSON and CSV for direct inclusion in GitHub issues or engineering reviews.
+### Milestone 3 — Component & E2E Test Harness
+- Add React Testing Library (`jsdom`) component tests and automated Playwright end-to-end tests in CI covering file uploads, corrupted storage recovery banners, and sequential runner workflows.
