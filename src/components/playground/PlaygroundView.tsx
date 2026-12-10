@@ -227,14 +227,11 @@ export function PlaygroundView({
     const oldId = documents[index]?.id.trim();
     setDocuments((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
 
-    if (patch.id !== undefined && oldId) {
+    if (patch.id !== undefined && oldId !== undefined) {
       const nextId = patch.id.trim();
       setExpectedCitations((prev) => {
         if (!prev.includes(oldId)) {
           return prev;
-        }
-        if (!nextId) {
-          return prev.filter((id) => id !== oldId);
         }
         const replaced = prev.map((id) => (id === oldId ? nextId : id));
         return Array.from(new Set(replaced));
