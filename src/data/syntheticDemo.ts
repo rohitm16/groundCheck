@@ -1,6 +1,10 @@
-import { buildEvaluationPrompt, evaluateCase } from '../engine';
+import {
+  EVALUATION_ENGINE_VERSION,
+  buildEvaluationPrompt,
+  evaluateCase,
+} from '../engine';
 import type { EvaluationRun, ManualReviewAssessment } from '../types';
-import { BUILTIN_BENCHMARKS } from './benchmarks';
+import { BENCHMARK_DATASET_VERSION, BUILTIN_BENCHMARKS } from './benchmarks';
 
 function defaultReview(notes = ''): ManualReviewAssessment {
   return {
@@ -100,6 +104,9 @@ export function createSyntheticDemoRuns(): EvaluationRun[] {
       caseId: benchmarkCase.id,
       caseTitle: benchmarkCase.title,
       category: benchmarkCase.category,
+      benchmarkDatasetVersion: BENCHMARK_DATASET_VERSION,
+      evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+      caseSnapshot: benchmarkCase,
       prompt,
       rawResponse: spec.rawResponse,
       metadata: {

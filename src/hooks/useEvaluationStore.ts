@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createSyntheticDemoRuns } from '../data/syntheticDemo';
 import {
+  clearCorruptedCustomCasesStorage,
+  clearCorruptedRunsStorage,
   loadStoredCustomCases,
   loadStoredRuns,
   saveStoredCustomCases,
@@ -9,29 +11,62 @@ import {
 import type { BenchmarkCase, EvaluationRun, ManualReviewAssessment } from '../types';
 
 export function useEvaluationStore() {
-  const [runs, setRuns] = useState<EvaluationRun[]>(() => loadStoredRuns().items);
+  const initialRunsRef = useRef<ReturnType<typeof loadStoredRuns> | null>(null);
+  if (initialRunsRef.current === null) {
+    initialRunsRef.current = loadStoredRuns();
+  }
+
+  const initialCasesRef = useRef<ReturnType<typeof loadStoredCustomCases> | null>(null);
+  if (initialCasesRef.current === null) {
+    initialCasesRef.current = loadStoredCustomCases();
+  }
+
+  const [runs, setRuns] = useState<EvaluationRun[]>(() => initialRunsRef.current!.items);
   const [customCases, setCustomCases] = useState<BenchmarkCase[]>(
-    () => loadStoredCustomCases().items,
+    () => initialCasesRef.current!.items,
+  );
+  const [corruptedRunsRaw, setCorruptedRunsRaw] = useState<string | null>(
+    () => initialRunsRef.current!.corruptedRaw,
+  );
+  const [corruptedCasesRaw, setCorruptedCasesRaw] = useState<string | null>(
+    () => initialCasesRef.current!.corruptedRaw,
   );
   const [storageError, setStorageError] = useState<string | null>(() => {
-    const r = loadStoredRuns().error;
-    const c = loadStoredCustomCases().error;
+    const r = initialRunsRef.current!.error;
+    const c = initialCasesRef.current!.error;
     return r ?? c ?? null;
   });
 
+  const runsMountedRef = useRef(false);
+  const casesMountedRef = useRef(false);
+
   useEffect(() => {
+    if (!runsMountedRef.current) {
+      runsMountedRef.current = true;
+      return;
+    }
+    if (corruptedRunsRaw !== null) {
+      return;
+    }
     const err = saveStoredRuns(runs);
     if (err) {
       setStorageError(err);
     }
-  }, [runs]);
+  }, [runs, corruptedRunsRaw]);
 
   useEffect(() => {
+    if (!casesMountedRef.current) {
+      casesMountedRef.current = true;
+      return;
+    }
+    if (corruptedCasesRaw !== null) {
+      return;
+    }
     const err = saveStoredCustomCases(customCases);
     if (err) {
       setStorageError(err);
     }
-  }, [customCases]);
+  }, [customCases, corruptedCasesRaw]);
 
   const addRun = useCallback((run: EvaluationRun) => {
     setRuns((prev) => [run, ...prev]);
@@ -91,6 +126,8 @@ export function useEvaluationStore() {
       mode: 'merge' | 'replace',
     ) => {
       if (mode === 'replace') {
+        setCorruptedRunsRaw(null);
+        setCorruptedCasesRaw(null);
         setRuns([...importedRuns]);
         setCustomCases([...importedCases]);
         return;
@@ -123,11 +160,27 @@ export function useEvaluationStore() {
     [],
   );
 
+  const clearCorruptedStorage = useCallback(() => {
+    if (corruptedRunsRaw !== null) {
+      clearCorruptedRunsStorage();
+      setCorruptedRunsRaw(null);
+    }
+    if (corruptedCasesRaw !== null) {
+      clearCorruptedCustomCasesStorage();
+      setCorruptedCasesRaw(null);
+    }
+    setStorageError(null);
+  }, [corruptedRunsRaw, corruptedCasesRaw]);
+
   return {
     runs,
     customCases,
     storageError,
+    hasCorruptedStorage: corruptedRunsRaw !== null || corruptedCasesRaw !== null,
+    corruptedRunsRaw,
+    corruptedCasesRaw,
     dismissStorageError: () => setStorageError(null),
+    clearCorruptedStorage,
     addRun,
     deleteRun,
     updateManualReview,

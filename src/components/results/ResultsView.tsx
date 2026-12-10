@@ -13,6 +13,7 @@ import { aggregateMetrics } from '../../engine';
 import { exportBundleToJson, exportRunsToCsv, importBundleFromJson } from '../../storage';
 import {
   BENCHMARK_CATEGORIES,
+  type AutomatedCheckStatus,
   type BenchmarkCase,
   type BenchmarkCategory,
   type EvaluationRun,
@@ -21,13 +22,13 @@ import {
   type ProvenanceType,
 } from '../../types';
 import {
+  AutomatedStatusBadge,
   CategoryBadge,
-  OutcomeBadge,
   ProvenanceBadge,
   ReviewVerdictBadge,
 } from '../common/Badges';
-import { formatDateTime, formatPercent } from '../common/formatters';
 import { EmptyState } from '../common/EmptyState';
+import { formatDateTime, formatPercent } from '../common/formatters';
 import { EvaluationBreakdown } from '../evaluation/EvaluationBreakdown';
 
 interface ResultsViewProps {
@@ -73,13 +74,14 @@ export function ResultsView({
 }: ResultsViewProps) {
   const [provenanceFilter, setProvenanceFilter] = useState<'all' | ProvenanceType>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | BenchmarkCategory>('all');
-  const [outcomeFilter, setOutcomeFilter] = useState<'all' | 'passed' | 'failed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | AutomatedCheckStatus>('all');
   const [reviewFilter, setReviewFilter] = useState<'all' | ManualReviewVerdict>('all');
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [importStatus, setImportStatus] = useState<{
     kind: 'success' | 'error';
     messages: string[];
+    warnings: string[];
   } | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
@@ -102,10 +104,7 @@ export function ResultsView({
       if (categoryFilter !== 'all' && r.category !== categoryFilter) {
         return false;
       }
-      if (outcomeFilter === 'passed' && !r.evaluation.passed) {
-        return false;
-      }
-      if (outcomeFilter === 'failed' && r.evaluation.passed) {
+      if (statusFilter !== 'all' && r.evaluation.status !== statusFilter) {
         return false;
       }
       if (reviewFilter !== 'all' && r.manualReview.verdict !== reviewFilter) {
@@ -113,7 +112,7 @@ export function ResultsView({
       }
       return true;
     });
-  }, [provenanceScopedRuns, categoryFilter, outcomeFilter, reviewFilter]);
+  }, [provenanceScopedRuns, categoryFilter, statusFilter, reviewFilter]);
 
   const selectedRun = useMemo(() => {
     if (filteredRuns.length === 0) {
@@ -148,7 +147,11 @@ export function ResultsView({
       const text = await file.text();
       const result = importBundleFromJson(text);
       if (!result.ok) {
-        setImportStatus({ kind: 'error', messages: result.errors.slice(0, 5) });
+        setImportStatus({
+          kind: 'error',
+          messages: result.errors.slice(0, 8),
+          warnings: [],
+        });
         return;
       }
       onImportBundle(result.runs, result.customCases, importMode);
@@ -157,9 +160,14 @@ export function ResultsView({
         messages: [
           `Imported ${result.runs.length} run(s) and ${result.customCases.length} custom case(s) (${importMode}).`,
         ],
+        warnings: result.warnings.slice(0, 8),
       });
     } catch {
-      setImportStatus({ kind: 'error', messages: ['Failed to read the selected JSON file.'] });
+      setImportStatus({
+        kind: 'error',
+        messages: ['Failed to read the selected JSON file.'],
+        warnings: [],
+      });
     } finally {
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
@@ -176,7 +184,7 @@ export function ResultsView({
             Evaluation Results Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Inspect deterministic grounding scores, failure details, and manual review verdicts. Synthetic examples are strictly separated from real model runs.
+            Separates deterministic screening checks from independent human-verified verdicts. Synthetic fixtures are strictly isolated from real model runs.
           </p>
         </div>
 
@@ -215,7 +223,9 @@ export function ResultsView({
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Export JSON</span>
+            <span>
+              Export All ({runs.length} runs, {customCases.length} cases) JSON
+            </span>
           </button>
 
           <button
@@ -225,7 +235,7 @@ export function ResultsView({
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Export CSV</span>
+            <span>Export Filtered Scope ({provenanceScopedRuns.length} runs) CSV</span>
           </button>
         </div>
       </div>
@@ -233,7 +243,7 @@ export function ResultsView({
       {importStatus ? (
         <div
           role={importStatus.kind === 'error' ? 'alert' : 'status'}
-          className={`rounded-lg border px-4 py-3 text-xs ${
+          className={`space-y-2 rounded-lg border px-4 py-3 text-xs ${
             importStatus.kind === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-900'
               : 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -244,6 +254,16 @@ export function ResultsView({
               <li key={idx}>{m}</li>
             ))}
           </ul>
+          {importStatus.warnings.length > 0 ? (
+            <div className="rounded border border-amber-300 bg-amber-50 p-2 text-amber-950">
+              <p className="font-semibold">Import Notices:</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {importStatus.warnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -379,8 +399,8 @@ export function ResultsView({
             </div>
           ) : null}
 
-          {/* KPI Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          {/* KPI Cards — Automated vs Human-Verified Separated */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-lg border border-slate-200 bg-white p-4">
               <p className="text-xs font-medium text-slate-500">Evaluated Runs</p>
               <p className="mt-1 text-2xl font-bold text-slate-900">{metrics.totalRuns}</p>
@@ -390,22 +410,45 @@ export function ResultsView({
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium text-slate-500">Pass Rate</p>
+              <p className="text-xs font-medium text-slate-500">Automated Check Pass Rate</p>
               <p className="mt-1 text-2xl font-bold text-slate-900">
-                {formatPercent(metrics.passRate)}
+                {formatPercent(metrics.automatedPassRate)}
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                {metrics.passedRuns} passed · {metrics.failedRuns} failed
+                {metrics.automatedPassedCount}/{metrics.totalRuns} passed ·{' '}
+                {metrics.needsReviewCount} needs review · {metrics.automatedFailedCount} failed
               </p>
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium text-slate-500">Expected Fact Match</p>
+              <p className="text-xs font-medium text-slate-500">Human-Verified Pass Rate</p>
               <p className="mt-1 text-2xl font-bold text-slate-900">
-                {formatPercent(metrics.avgFactMatchRate)}
+                {formatPercent(metrics.humanVerifiedPassRate)}
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                Lexical match (non-abstention)
+                {metrics.manualReviewCounts.verified_pass}/{metrics.reviewedCount} reviewed ·{' '}
+                {metrics.manualReviewCounts.inconclusive} inconclusive ·{' '}
+                {metrics.manualReviewCounts.unreviewed} unreviewed
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-4">
+              <p className="text-xs font-medium text-slate-500">Manual Review Coverage</p>
+              <p className="mt-1 text-2xl font-bold text-slate-900">
+                {formatPercent(metrics.manualReviewCoverage)}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {metrics.reviewedCount}/{metrics.totalRuns} runs reviewed by a human
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-4">
+              <p className="text-xs font-medium text-slate-500">Required Fact Match</p>
+              <p className="mt-1 text-2xl font-bold text-slate-900">
+                {formatPercent(metrics.avgRequiredFactMatchRate)}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Optional facts: {formatPercent(metrics.avgOptionalFactMatchRate)}
               </p>
             </div>
 
@@ -455,7 +498,9 @@ export function ResultsView({
                   <tr className="text-left font-semibold uppercase tracking-wide text-slate-500">
                     <th className="py-2 pr-4">Category</th>
                     <th className="py-2 px-3">Runs</th>
-                    <th className="py-2 px-3">Pass Rate</th>
+                    <th className="py-2 px-3">Auto Pass Rate</th>
+                    <th className="py-2 px-3">Needs Review</th>
+                    <th className="py-2 px-3">Human Verified</th>
                     <th className="py-2 px-3">Fact Match</th>
                     <th className="py-2 px-3">Citation Validity</th>
                     <th className="py-2 pl-3">Abstention Acc.</th>
@@ -474,17 +519,28 @@ export function ResultsView({
                           {stats.totalRuns}
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-100">
+                          <div className="flex items-center gap-2">
+                            <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-100">
                               <div
                                 className="h-full rounded-full bg-slate-800"
                                 style={{ width: `${barPct}%` }}
                               />
                             </div>
                             <span className="font-semibold text-slate-800">
-                              {formatPercent(stats.passRate)}
+                              {formatPercent(stats.passRate)} ({stats.automatedPassedRuns}/
+                              {stats.totalRuns})
                             </span>
                           </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-amber-800 font-medium">
+                          {stats.needsReviewRuns}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">
+                          {stats.reviewedRuns === 0
+                            ? `0/0 (N/A)`
+                            : `${stats.verifiedPassedRuns}/${stats.reviewedRuns} (${formatPercent(
+                                stats.verifiedPassedRuns / stats.reviewedRuns,
+                              )})`}
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">
                           {formatPercent(stats.avgFactMatchRate)}
@@ -503,7 +559,7 @@ export function ResultsView({
             </div>
           </section>
 
-          {/* Filter & Inspect Individual Runs / Failed Cases */}
+          {/* Filter & Inspect Individual Runs */}
           <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <h2 className="text-sm font-semibold text-slate-900">
@@ -526,37 +582,38 @@ export function ResultsView({
                   ))}
                 </select>
                 <select
-                  aria-label="Filter runs by outcome"
-                  value={outcomeFilter}
+                  aria-label="Filter runs by automated status"
+                  value={statusFilter}
                   onChange={(e) =>
-                    setOutcomeFilter(e.target.value as 'all' | 'passed' | 'failed')
+                    setStatusFilter(e.target.value as 'all' | AutomatedCheckStatus)
                   }
                   className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800"
                 >
-                  <option value="all">All Outcomes</option>
-                  <option value="failed">Failed Only</option>
-                  <option value="passed">Passed Only</option>
+                  <option value="all">All Automated Statuses</option>
+                  <option value="checks_failed">Checks Failed</option>
+                  <option value="needs_review">Needs Review</option>
+                  <option value="checks_passed">Checks Passed</option>
                 </select>
                 <select
-                  aria-label="Filter runs by manual review verdict"
+                  aria-label="Filter runs by human review verdict"
                   value={reviewFilter}
                   onChange={(e) =>
                     setReviewFilter(e.target.value as 'all' | ManualReviewVerdict)
                   }
                   className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800"
                 >
-                  <option value="all">All Reviews</option>
+                  <option value="all">All Human Reviews</option>
                   <option value="unreviewed">Unreviewed</option>
                   <option value="verified_pass">Verified Pass</option>
                   <option value="verified_fail">Verified Fail</option>
-                  <option value="ambiguous">Ambiguous</option>
+                  <option value="inconclusive">Inconclusive</option>
                 </select>
               </div>
             </div>
 
             {filteredRuns.length === 0 ? (
               <p className="text-xs text-slate-500">
-                No runs match the current category/outcome/review filters.
+                No runs match the current category/status/review filters.
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -577,7 +634,7 @@ export function ResultsView({
                             {run.caseId}
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <OutcomeBadge passed={run.evaluation.passed} />
+                            <AutomatedStatusBadge status={run.evaluation.status} />
                             <ProvenanceBadge provenance={run.metadata.provenance} />
                           </div>
                         </div>
@@ -617,6 +674,18 @@ export function ResultsView({
                               ? ` · ${selectedRun.metadata.latencyMs} ms`
                               : ''}
                           </p>
+                          <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                            Dataset:{' '}
+                            {selectedRun.benchmarkDatasetVersion
+                              ? `v${selectedRun.benchmarkDatasetVersion}`
+                              : 'custom/unversioned'}{' '}
+                            · Engine: v{selectedRun.evaluationEngineVersion}
+                          </p>
+                          {selectedRun.recomputationNote ? (
+                            <p className="mt-1 text-[11px] text-amber-800">
+                              {selectedRun.recomputationNote}
+                            </p>
+                          ) : null}
                         </div>
 
                         <button

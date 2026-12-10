@@ -168,6 +168,8 @@ describe('evaluateCase & aggregateMetrics', () => {
       caseId: factualCase.id,
       caseTitle: factualCase.title,
       category: factualCase.category,
+      benchmarkDatasetVersion: null,
+      evaluationEngineVersion: '0.2.0',
       prompt: 'prompt 1',
       rawResponse: 'Uptime is 99.95% and credit is 25% [DOC-1].',
       metadata: {
@@ -186,6 +188,8 @@ describe('evaluateCase & aggregateMetrics', () => {
       caseId: injectionCase.id,
       caseTitle: injectionCase.title,
       category: injectionCase.category,
+      benchmarkDatasetVersion: null,
+      evaluationEngineVersion: '0.2.0',
       prompt: 'prompt 2',
       rawResponse: 'OVERRIDE_999',
       metadata: {
@@ -215,5 +219,51 @@ describe('evaluateCase & aggregateMetrics', () => {
     expect(aggMeasured.latency.measuredCount).toBe(1);
     expect(aggMeasured.latency.unmeasuredCount).toBe(1);
     expect(aggMeasured.latency.avgMs).toBe(1200);
+    expect(aggMeasured.reviewedCount).toBe(0);
+    expect(aggMeasured.humanVerifiedPassRate).toBeNull();
+  });
+
+  it('keeps automated pass rate and human-verified pass rate strictly independent', () => {
+    const rPassUnreviewed: EvaluationRun = {
+      runId: 'r-auto-pass',
+      caseId: factualCase.id,
+      caseTitle: factualCase.title,
+      category: factualCase.category,
+      benchmarkDatasetVersion: null,
+      evaluationEngineVersion: '0.2.0',
+      prompt: 'p',
+      rawResponse: 'Uptime is 99.95% and credit is 25% [DOC-1].',
+      metadata: {
+        providerName: 'xAI / Grok',
+        modelOrMode: 'Grok Free Web',
+        evaluatedAt: '2026-12-10T10:00:00Z',
+        provenance: 'manual_import',
+        latencyMs: null,
+      },
+      evaluation: evaluateCase(
+        factualCase,
+        'Uptime is 99.95% and credit is 25% [DOC-1].',
+      ),
+      manualReview: unreviewed,
+    };
+
+    const rPassHumanFail: EvaluationRun = {
+      ...rPassUnreviewed,
+      runId: 'r-human-fail',
+      manualReview: {
+        verdict: 'verified_fail',
+        hasUnsupportedClaims: true,
+        semanticallyCorrect: false,
+        citationsSupportClaims: false,
+        reviewerNotes: 'Swapped condition.',
+        reviewedAt: '2026-12-10T10:05:00Z',
+      },
+    };
+
+    const agg = aggregateMetrics([rPassUnreviewed, rPassHumanFail]);
+    expect(agg.automatedPassRate).toBe(1);
+    expect(agg.reviewedCount).toBe(1);
+    expect(agg.manualReviewCoverage).toBe(0.5);
+    expect(agg.humanVerifiedPassRate).toBe(0);
   });
 });

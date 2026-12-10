@@ -8,7 +8,12 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { buildEvaluationPrompt, evaluateCase, validatePromptInput } from '../../engine';
+import {
+  EVALUATION_ENGINE_VERSION,
+  buildEvaluationPrompt,
+  evaluateCase,
+  validatePromptInput,
+} from '../../engine';
 import {
   BENCHMARK_CATEGORIES,
   type BenchmarkCase,
@@ -22,6 +27,7 @@ import {
   type SourceDocument,
 } from '../../types';
 import { CopyButton } from '../common/CopyButton';
+import { ExecutionModeBanner } from '../common/ExecutionModeBanner';
 import { EvaluationBreakdown } from '../evaluation/EvaluationBreakdown';
 
 interface PlaygroundViewProps {
@@ -37,6 +43,10 @@ interface EditableFact {
   canonical: string;
   variationsText: string;
   required: boolean;
+}
+
+function createDraftCaseId(): string {
+  return `CUSTOM-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
 
 function createEmptyReview(): ManualReviewAssessment {
@@ -101,6 +111,7 @@ export function PlaygroundView({
   onSaveCustomCase,
   onNavigateToResults,
 }: PlaygroundViewProps) {
+  const [draftCaseId, setDraftCaseId] = useState<string>(() => createDraftCaseId());
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<BenchmarkCategory>('factual_retrieval');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
@@ -160,6 +171,7 @@ export function PlaygroundView({
 
   const handleLoadStarter = () => {
     const starter = makeStarterState();
+    setDraftCaseId(createDraftCaseId());
     setTitle(starter.title);
     setCategory(starter.category);
     setDifficulty(starter.difficulty);
@@ -177,6 +189,7 @@ export function PlaygroundView({
   };
 
   const handleReset = () => {
+    setDraftCaseId(createDraftCaseId());
     setTitle('');
     setCategory('factual_retrieval');
     setDifficulty('medium');
@@ -211,7 +224,22 @@ export function PlaygroundView({
   };
 
   const updateDocument = (index: number, patch: Partial<SourceDocument>) => {
+    const oldId = documents[index]?.id.trim();
     setDocuments((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
+
+    if (patch.id !== undefined && oldId) {
+      const nextId = patch.id.trim();
+      setExpectedCitations((prev) => {
+        if (!prev.includes(oldId)) {
+          return prev;
+        }
+        if (!nextId) {
+          return prev.filter((id) => id !== oldId);
+        }
+        const replaced = prev.map((id) => (id === oldId ? nextId : id));
+        return Array.from(new Set(replaced));
+      });
+    }
   };
 
   const removeDocument = (index: number) => {
@@ -252,7 +280,7 @@ export function PlaygroundView({
     );
   };
 
-  const buildCaseSnapshot = (customId?: string): BenchmarkCase | null => {
+  const buildCaseSnapshot = (): BenchmarkCase | null => {
     if (!promptValidation.valid) {
       setFormError(promptValidation.errors.join(' '));
       return null;
@@ -290,7 +318,7 @@ export function PlaygroundView({
       .filter(Boolean);
 
     return {
-      id: customId ?? `CUSTOM-${Date.now()}`,
+      id: draftCaseId,
       title: title.trim() || question.trim().slice(0, 64),
       category,
       difficulty,
@@ -307,7 +335,7 @@ export function PlaygroundView({
             : 'Answerable from supplied documents.'),
       },
       evaluationRules: {
-        minFactMatchRatio: cleanFacts.length > 0 ? 1 : 1,
+        minFactMatchRatio: 0,
         requireAllRequiredFacts: true,
         requireValidCitationsOnly: true,
         minCitationCoverage: cleanExpectedCitations.length > 0 ? 1 : 0,
@@ -388,6 +416,9 @@ export function PlaygroundView({
       caseTitle: currentEvaluation.caseSnapshot.title,
       category: currentEvaluation.caseSnapshot.category,
       isCustomCase: true,
+      benchmarkDatasetVersion: null,
+      evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+      caseSnapshot: currentEvaluation.caseSnapshot,
       prompt: currentEvaluation.prompt,
       rawResponse: currentEvaluation.rawResponse,
       metadata: {
@@ -415,7 +446,7 @@ export function PlaygroundView({
             Evaluation Playground
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Author source documents, define ground truth, generate an unspoiled prompt for Grok Chat, and audit the actual response.
+            Author source documents, define required vs. optional facts, generate an unspoiled prompt for Grok Chat, and audit the response.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -436,6 +467,8 @@ export function PlaygroundView({
           </button>
         </div>
       </div>
+
+      <ExecutionModeBanner />
 
       {formError ? (
         <div
@@ -460,9 +493,12 @@ export function PlaygroundView({
           {/* Step 1: Source Documents */}
           <section className="rounded-lg border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-900">
-                1. Source Documents &amp; Question
-              </h2>
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  1. Source Documents &amp; Question
+                </h2>
+                <p className="font-mono text-[11px] text-slate-500">Draft Case ID: {draftCaseId}</p>
+              </div>
               <button
                 type="button"
                 onClick={addDocument}
@@ -585,7 +621,7 @@ export function PlaygroundView({
                   2. Expected Facts, Citations &amp; Rules
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Used strictly locally for evaluation — never included in the generated model prompt.
+                  Required facts must match; optional facts are scored separately without failing the run.
                 </p>
               </div>
               <button
@@ -694,7 +730,7 @@ export function PlaygroundView({
 
                 <div>
                   <span className="block text-xs font-semibold text-slate-700">
-                    Expected Citations (from defined Document IDs)
+                    Expected Citations (synced with Document IDs)
                   </span>
                   <div className="mt-1.5 flex flex-wrap gap-2">
                     {docIds.length === 0 ? (
@@ -882,7 +918,7 @@ export function PlaygroundView({
               {currentEvaluation?.savedRunId ? (
                 <div className="flex items-center gap-2 text-xs font-medium text-emerald-800">
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  <span>Saved locally.</span>
+                  <span>Saved locally under {currentEvaluation.caseSnapshot.id}.</span>
                   <button
                     type="button"
                     onClick={onNavigateToResults}

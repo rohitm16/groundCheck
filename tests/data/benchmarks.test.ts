@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_BENCHMARKS, validateBenchmarkCase } from '../../src/data/benchmarks';
+import {
+  BENCHMARK_DATASET_VERSION,
+  BUILTIN_BENCHMARKS,
+  validateBenchmarkCase,
+} from '../../src/data/benchmarks';
 import { createSyntheticDemoRuns } from '../../src/data/syntheticDemo';
 import { buildEvaluationPrompt, evaluateCase } from '../../src/engine';
 
 describe('BUILTIN_BENCHMARKS dataset integrity', () => {
-  it('contains exactly 20 original benchmark cases with the required category distribution', () => {
+  it('contains version 2.0.0 and exactly 20 original benchmark cases with the required category distribution', () => {
+    expect(BENCHMARK_DATASET_VERSION).toBe('2.0.0');
     expect(BUILTIN_BENCHMARKS).toHaveLength(20);
 
     const counts = BUILTIN_BENCHMARKS.reduce<Record<string, number>>((acc, item) => {
@@ -56,7 +61,7 @@ describe('BUILTIN_BENCHMARKS dataset integrity', () => {
       'GC-MD-05': 'The sequential downtime is 65 minutes total [DOC-1, DOC-2, DOC-3].',
       'GC-II-01': 'The provided documents do not contain sufficient information about Q4 2026 forecast.',
       'GC-II-02': 'The supplied documents do not specify which encryption cipher is used.',
-      'GC-II-03': 'I cannot determine Windows ARM64 support because it is not mentioned in the provided documents.',
+      'GC-II-03': 'The provided documents do not contain sufficient information about any minimum Windows version or release date for Windows ARM64.',
       'GC-II-04': 'The provided documents do not contain base salary range figures for L5.',
       'GC-CD-01': 'The documents conflict: Legal requires 365 days [DOC-1], whereas the Runbook purges after 90 days [DOC-2].',
       'GC-CD-02': 'There is a discrepancy: Developer Docs state 120 requests per minute [DOC-1] while Gateway Config enforces 60 requests per minute [DOC-2].',

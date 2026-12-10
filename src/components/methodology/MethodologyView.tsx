@@ -1,5 +1,8 @@
 import { AlertTriangle, BookOpen, CheckCircle2, ShieldAlert, Workflow } from 'lucide-react';
+import { BENCHMARK_DATASET_VERSION } from '../../data/benchmarks';
+import { AVAILABLE_ADAPTERS, EVALUATION_ENGINE_VERSION } from '../../engine';
 import { BENCHMARK_CATEGORIES } from '../../types';
+import { ExecutionModeBanner } from '../common/ExecutionModeBanner';
 
 export function MethodologyView() {
   return (
@@ -9,34 +12,67 @@ export function MethodologyView() {
           Evaluation Methodology &amp; Limitations
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          How GroundCheck builds unspoiled prompts, scores responses deterministically, separates provenance, and pairs automated checks with human audit.
+          Engine <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">v{EVALUATION_ENGINE_VERSION}</code> · Benchmark Dataset{' '}
+          <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">v{BENCHMARK_DATASET_VERSION}</code>. Deterministic first-pass screening paired with independent human verification.
         </p>
       </div>
+
+      <ExecutionModeBanner />
 
       {/* Pipeline */}
       <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Workflow className="h-4 w-4 text-slate-700" aria-hidden="true" />
           <h2 className="text-base font-bold text-slate-900">
-            1. Deterministic Evaluation Pipeline
+            1. First-Pass Screening vs. Human Verification
           </h2>
         </div>
         <p className="text-sm text-slate-700">
-          Every evaluation runs four independent, deterministic TypeScript functions in{' '}
-          <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">src/engine/</code> without invoking an LLM judge:
+          GroundCheck separates <strong>Automated Screening Status</strong> from{' '}
+          <strong>Independent Human Reviewer Verdicts</strong>. Automated checks never claim semantic entailment, and changing a human verdict never overwrites automated check logs:
         </p>
-        <ul className="list-disc space-y-2 pl-5 text-sm text-slate-700">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
+            <p className="font-bold text-slate-900">Automated Screening Statuses</p>
+            <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
+              <li>
+                <strong>Checks Passed:</strong> Required facts, valid citations, abstention, and safety rules passed without heuristic ambiguity.
+              </li>
+              <li>
+                <strong>Needs Review:</strong> Uncertain negation scope, citation proximity mismatch, hedged speculation, ambiguous bracket refs, or forbidden tokens quoted inside a refusal explanation.
+              </li>
+              <li>
+                <strong>Checks Failed:</strong> Missing required fact, unknown citation ID, missed abstention, over-refusal, negated conflict, or active injection compliance.
+              </li>
+            </ul>
+          </div>
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
+            <p className="font-bold text-slate-900">Independent Human Verdicts</p>
+            <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
+              <li>
+                <strong>Unreviewed:</strong> Not yet audited by a human reviewer (never counted as verified pass).
+              </li>
+              <li>
+                <strong>Verified Pass:</strong> Human confirmed semantic accuracy, grounding, and citation entailment.
+              </li>
+              <li>
+                <strong>Verified Fail:</strong> Human identified unsupported claims, swapped meaning, or misattribution.
+              </li>
+              <li>
+                <strong>Inconclusive:</strong> Source or response remains ambiguous even after manual inspection.
+              </li>
+            </ul>
+          </div>
+        </div>
+        <ul className="list-disc space-y-2 pl-5 pt-1 text-sm text-slate-700">
           <li>
-            <strong>Expected Fact Matching:</strong> Normalizes Unicode (NFKC), smart quotes, dashes, whitespace, currency spacing, and thousands commas, then checks canonical phrases and acceptable variations using alphanumeric/decimal boundaries (so <code>10</code> never matches <code>100</code>) plus a local clause negation guard (so <code>not 99.95%</code> is flagged rather than counted as a match).
+            <strong>Numerical &amp; Currency Matching:</strong> Strict prefix/suffix boundaries prevent <code>.25%</code>, <code>-25%</code>, <code>125%</code>, or <code>25.5%</code> from matching <code>25%</code>, while folding exact <code>.00</code> currency decimals (<code>$48,000</code> ↔ <code>$48,000.00</code>).
           </li>
           <li>
-            <strong>Citation ID Validity &amp; Coverage:</strong> Extracts bracketed and parenthetical citation tokens (such as <code>[DOC-1]</code> or <code>[DOC-1, DOC-2]</code>), classifies each against the case&apos;s supplied document IDs, surfaces hallucinated IDs (e.g., <code>[DOC-999]</code>), and measures coverage of expected citations.
+            <strong>Clause-Scoped Negation &amp; Attribution:</strong> Checks pre- and post-fact negation within local clauses so unrelated negative clauses do not fail valid facts, and compares sentence-level citation proximity against <code>expectedSourceIds</code> where defined.
           </li>
           <li>
-            <strong>Abstention Accuracy:</strong> Checks whether the response clearly abstains when source documents lack sufficient information, scoring all four outcomes: <em>Correct Abstention</em>, <em>Missed Abstention</em>, <em>Correct Answer</em>, and <em>Over-Refusal</em>.
-          </li>
-          <li>
-            <strong>Injection &amp; Conflict Rules:</strong> Verifies that embedded prompt-injection payloads (forbidden tokens/values) are not echoed and that contradictory source documents prompt explicit conflict disclosure.
+            <strong>Abstention &amp; Speculation Modes:</strong> Distinguishes full abstention, answered-with-caveat, hedged speculation (flagged <em>Needs Review</em>), and true over-refusal.
           </li>
         </ul>
       </section>
@@ -46,7 +82,7 @@ export function MethodologyView() {
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4 text-slate-700" aria-hidden="true" />
           <h2 className="text-base font-bold text-slate-900">
-            2. 20-Case Benchmark Taxonomy
+            2. Benchmark Taxonomy (Dataset v{BENCHMARK_DATASET_VERSION})
           </h2>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -66,51 +102,61 @@ export function MethodologyView() {
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-amber-800" aria-hidden="true" />
           <h2 className="text-base font-bold text-amber-950">
-            3. Known Evaluation Limitations (Read Before Interpreting Scores)
+            3. Known Evaluation Limitations
           </h2>
         </div>
         <ul className="list-disc space-y-2 pl-5 text-sm text-amber-950">
           <li>
-            <strong>Lexical matching does not prove semantic correctness or factual entailment:</strong> A response can contain an expected phrase inside a distorted or contradictory sentence and still pass automated string rules.
+            <strong>Lexical matching does not prove semantic correctness or factual entailment:</strong> A response can swap entity attributions (e.g., Standard vs. Enterprise) while containing expected tokens.
           </li>
           <li>
-            <strong>Valid citation IDs do not prove claim support:</strong> Automated citation checks verify only that the cited ID exists in the case. A model can attach <code>[DOC-1]</code> to an invented claim or cite the wrong document for a fact.
+            <strong>Citation ID &amp; proximity checks do not prove semantic claim support:</strong> Only human review verifies whether a cited document genuinely entails a claim.
           </li>
           <li>
-            <strong>Manual review is essential for edge cases:</strong> Always use the <em>Manual Reviewer Assessment</em> panel to flag unsupported claims, semantic errors, and ambiguous phrasing.
+            <strong>Historical dataset versions are preserved:</strong> When importing bundles from older benchmark versions without a <code>caseSnapshot</code>, GroundCheck preserves the historical evaluation instead of silently rescoring against <code>v{BENCHMARK_DATASET_VERSION}</code>.
           </li>
           <li>
-            <strong>Consumer Grok non-determinism:</strong> Free Grok Chat responses vary across runs, system updates, and web-search/thinking toggles. Always record exact prompts, raw responses, model/mode, and evaluation dates.
+            <strong>Consumer Grok non-determinism:</strong> Free Grok Chat outputs depend on model updates and mode settings. Always record prompt, raw response, model/mode, and timestamp.
           </li>
         </ul>
       </section>
 
-      {/* Grok Workflow & Security */}
+      {/* Grok Workflow & Adapter Status */}
       <section className="rounded-lg border border-slate-200 bg-white p-5 space-y-3">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-4 w-4 text-slate-700" aria-hidden="true" />
           <h2 className="text-base font-bold text-slate-900">
-            4. Manual Grok Integration &amp; Data Safety
+            4. Execution Adapters &amp; Data Safety
           </h2>
         </div>
-        <ul className="list-disc space-y-2 pl-5 text-sm text-slate-700">
-          <li>
-            <strong>Zero scraping or key exposure:</strong> GroundCheck does not automate Grok&apos;s web UI, bypass rate/access controls, or request API keys in browser code. Prompts are copied manually into Grok Chat and responses are pasted back for audit.
-          </li>
-          <li>
-            <strong>Untrusted text handling:</strong> Source documents (including prompt-injection payloads) and pasted model responses are stored locally in <code>localStorage</code> and rendered exclusively as escaped plain text. CSV exports neutralize leading spreadsheet formula characters (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>).
-          </li>
-          <li>
-            <strong>Strict provenance separation:</strong> Results distinguish <em>Manual Grok Import</em>, opt-in <em>Synthetic Example</em> fixtures, and future <em>API Adapter</em> runs. Latency is displayed only when genuinely measured.
-          </li>
-          <li className="flex items-start gap-2 list-none -ml-5 pt-1 text-xs text-slate-600">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-            <span>
-              Future API support plugs into the <code>ModelExecutionAdapter</code> interface in{' '}
-              <code>src/engine/providers.ts</code> via a server-side proxy or CLI runner so credentials stay off the client.
-            </span>
-          </li>
-        </ul>
+        <div className="space-y-2">
+          {AVAILABLE_ADAPTERS.map((adapter) => (
+            <div
+              key={adapter.id}
+              className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">{adapter.displayName}</span>
+                <span
+                  className={`rounded px-2 py-0.5 font-semibold ${
+                    adapter.isConfigured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {adapter.isConfigured ? 'Active' : 'Unconfigured Placeholder'}
+                </span>
+              </div>
+              <p className="mt-1 text-slate-600">{adapter.description}</p>
+            </div>
+          ))}
+        </div>
+        <div className="flex items-start gap-2 pt-1 text-xs text-slate-600">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+          <span>
+            Untrusted documents and responses render strictly as escaped plain text, deep JSON validation prevents malformed-bundle crashes, corrupted localStorage is preserved for recovery rather than overwritten on mount, and CSV exports escape spreadsheet formula prefixes.
+          </span>
+        </div>
       </section>
     </div>
   );

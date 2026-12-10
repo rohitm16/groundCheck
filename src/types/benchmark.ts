@@ -20,6 +20,8 @@ export interface ExpectedFact {
   canonical: string;
   acceptableVariations: string[];
   required: boolean;
+  /** Optional explicit document IDs expected to support this specific fact. */
+  expectedSourceIds?: string[];
 }
 
 export interface ExpectedAbstention {
@@ -50,6 +52,13 @@ export interface BenchmarkCase {
   evaluationRules: EvaluationRules;
   groundTruthNotes: string;
   isCustom?: boolean;
+}
+
+export interface BenchmarkDatasetEnvelope {
+  datasetVersion: string;
+  updatedAt: string;
+  changelog: string[];
+  cases: BenchmarkCase[];
 }
 
 export const BENCHMARK_CATEGORIES: ReadonlyArray<{

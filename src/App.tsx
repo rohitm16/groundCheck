@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import { AppShell } from './components/layout/AppShell';
 import { BenchmarksView } from './components/benchmarks/BenchmarksView';
+import { AppShell } from './components/layout/AppShell';
 import { MethodologyView } from './components/methodology/MethodologyView';
 import { PlaygroundView } from './components/playground/PlaygroundView';
 import { ResultsView } from './components/results/ResultsView';
-import { BUILTIN_BENCHMARKS } from './data/benchmarks';
+import { BENCHMARK_DATASET_VERSION, BUILTIN_BENCHMARKS } from './data/benchmarks';
 import { useEvaluationStore } from './hooks/useEvaluationStore';
 import { useHashRoute } from './hooks/useHashRoute';
 
@@ -32,6 +32,10 @@ export function App() {
       manualRunCount={manualRunCount}
       syntheticRunCount={syntheticRunCount}
       storageError={store.storageError}
+      hasCorruptedStorage={store.hasCorruptedStorage}
+      corruptedRunsRaw={store.corruptedRunsRaw}
+      corruptedCasesRaw={store.corruptedCasesRaw}
+      onClearCorruptedStorage={store.clearCorruptedStorage}
       onDismissStorageError={store.dismissStorageError}
     >
       {route === 'playground' ? (
@@ -46,6 +50,7 @@ export function App() {
       {route === 'benchmarks' ? (
         <BenchmarksView
           builtinCases={BUILTIN_BENCHMARKS}
+          datasetVersion={BENCHMARK_DATASET_VERSION}
           customCases={store.customCases}
           runs={store.runs}
           onSaveRun={store.addRun}

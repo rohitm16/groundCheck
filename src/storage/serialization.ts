@@ -1,16 +1,18 @@
-import { validateBenchmarkCase } from '../data/benchmarks';
 import {
-  BENCHMARK_CATEGORIES,
-  type BenchmarkCase,
-  type BenchmarkCategory,
-  type EvaluationRun,
-  type ProvenanceType,
-} from '../types';
+  BENCHMARK_DATASET_VERSION,
+  getBenchmarkById,
+  validateBenchmarkCase,
+} from '../data/benchmarks';
+import { EVALUATION_ENGINE_VERSION, evaluateCase } from '../engine';
+import type { BenchmarkCase, EvaluationRun } from '../types';
+import { isRecord, isValidIsoTimestamp, validateAndNormalizeRun } from './validation';
 
 export interface GroundCheckExportBundle {
-  schemaVersion: 1;
+  schemaVersion: 2;
   exportedAt: string;
   application: 'groundcheck';
+  benchmarkDatasetVersion: string;
+  evaluationEngineVersion: string;
   runs: EvaluationRun[];
   customCases: BenchmarkCase[];
 }
@@ -27,78 +29,16 @@ export type ImportBundleResult =
       errors: string[];
     };
 
-const VALID_CATEGORIES = new Set<BenchmarkCategory>(
-  BENCHMARK_CATEGORIES.map((c) => c.id),
-);
-const VALID_PROVENANCE = new Set<ProvenanceType>([
-  'manual_import',
-  'synthetic_example',
-  'api_adapter',
-]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function validateEvaluationRun(candidate: unknown, index: number): string[] {
-  const errors: string[] = [];
-  if (!isRecord(candidate)) {
-    return [`Run #${index + 1} must be an object.`];
-  }
-
-  const reqStrings = ['runId', 'caseId', 'caseTitle', 'prompt', 'rawResponse'] as const;
-  for (const field of reqStrings) {
-    if (typeof candidate[field] !== 'string') {
-      errors.push(`Run #${index + 1}: "${field}" must be a string.`);
-    }
-  }
-
-  if (
-    typeof candidate.category !== 'string' ||
-    !VALID_CATEGORIES.has(candidate.category as BenchmarkCategory)
-  ) {
-    errors.push(`Run #${index + 1}: invalid category.`);
-  }
-
-  if (!isRecord(candidate.metadata)) {
-    errors.push(`Run #${index + 1}: missing metadata object.`);
-  } else {
-    if (typeof candidate.metadata.providerName !== 'string') {
-      errors.push(`Run #${index + 1}: metadata.providerName must be a string.`);
-    }
-    if (typeof candidate.metadata.modelOrMode !== 'string') {
-      errors.push(`Run #${index + 1}: metadata.modelOrMode must be a string.`);
-    }
-    if (typeof candidate.metadata.evaluatedAt !== 'string') {
-      errors.push(`Run #${index + 1}: metadata.evaluatedAt must be a string.`);
-    }
-    if (
-      typeof candidate.metadata.provenance !== 'string' ||
-      !VALID_PROVENANCE.has(candidate.metadata.provenance as ProvenanceType)
-    ) {
-      errors.push(`Run #${index + 1}: invalid metadata.provenance.`);
-    }
-  }
-
-  if (!isRecord(candidate.evaluation) || typeof candidate.evaluation.passed !== 'boolean') {
-    errors.push(`Run #${index + 1}: missing valid evaluation result.`);
-  }
-
-  if (!isRecord(candidate.manualReview) || typeof candidate.manualReview.verdict !== 'string') {
-    errors.push(`Run #${index + 1}: missing valid manualReview object.`);
-  }
-
-  return errors;
-}
-
 export function exportBundleToJson(
   runs: ReadonlyArray<EvaluationRun>,
   customCases: ReadonlyArray<BenchmarkCase> = [],
 ): string {
   const bundle: GroundCheckExportBundle = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     application: 'groundcheck',
+    benchmarkDatasetVersion: BENCHMARK_DATASET_VERSION,
+    evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
     runs: [...runs],
     customCases: [...customCases],
   };
@@ -129,10 +69,23 @@ export function importBundleFromJson(rawJson: string): ImportBundleResult {
     };
   }
 
-  if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) {
+  if (
+    parsed.schemaVersion !== undefined &&
+    parsed.schemaVersion !== 1 &&
+    parsed.schemaVersion !== 2
+  ) {
     return {
       ok: false,
-      errors: [`Unsupported schemaVersion "${String(parsed.schemaVersion)}". Expected 1.`],
+      errors: [
+        `Unsupported schemaVersion "${String(parsed.schemaVersion)}". Expected 1 or 2.`,
+      ],
+    };
+  }
+
+  if (parsed.exportedAt !== undefined && !isValidIsoTimestamp(parsed.exportedAt)) {
+    return {
+      ok: false,
+      errors: ['Bundle "exportedAt" must be a valid ISO timestamp when present.'],
     };
   }
 
@@ -142,10 +95,6 @@ export function importBundleFromJson(rawJson: string): ImportBundleResult {
 
   const errors: string[] = [];
   const warnings: string[] = [];
-
-  parsed.runs.forEach((run, idx) => {
-    errors.push(...validateEvaluationRun(run, idx));
-  });
 
   const rawCustomCases = parsed.customCases === undefined ? [] : parsed.customCases;
   if (!Array.isArray(rawCustomCases)) {
@@ -159,23 +108,102 @@ export function importBundleFromJson(rawJson: string): ImportBundleResult {
     });
   }
 
+  const validatedRuns: EvaluationRun[] = [];
+  parsed.runs.forEach((run, idx) => {
+    const res = validateAndNormalizeRun(run, idx);
+    if (!res.ok) {
+      errors.push(...res.errors);
+    } else {
+      validatedRuns.push(res.run);
+      warnings.push(...res.warnings);
+    }
+  });
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
 
-  const runs = parsed.runs as EvaluationRun[];
   const customCases = (rawCustomCases as BenchmarkCase[]).map((c) => ({
     ...c,
     isCustom: true,
   }));
 
-  if (runs.length === 0 && customCases.length === 0) {
+  // Deterministic recomputation where a matching case snapshot or current dataset version exists.
+  // Historical runs from older dataset versions without a snapshot are preserved verbatim.
+  const finalRuns: EvaluationRun[] = validatedRuns.map((run) => {
+    const bundleDatasetVersion =
+      typeof parsed.benchmarkDatasetVersion === 'string'
+        ? parsed.benchmarkDatasetVersion
+        : null;
+    const effectiveDatasetVersion =
+      run.benchmarkDatasetVersion ?? (run.isCustomCase ? null : bundleDatasetVersion);
+
+    if (run.caseSnapshot) {
+      const recomputed = evaluateCase(run.caseSnapshot, run.rawResponse);
+      const changed = recomputed.status !== run.evaluation.status;
+      if (changed) {
+        warnings.push(
+          `Run ${run.runId} (${run.caseId}): recomputed deterministic status changed from "${run.evaluation.status}" to "${recomputed.status}" under engine v${EVALUATION_ENGINE_VERSION}.`,
+        );
+      }
+      return {
+        ...run,
+        benchmarkDatasetVersion: effectiveDatasetVersion,
+        evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+        evaluation: recomputed,
+        recomputationNote: changed
+          ? `Recomputed on import from caseSnapshot (was "${run.evaluation.status}").`
+          : run.recomputationNote,
+      };
+    }
+
+    const matchingCase = getBenchmarkById(run.caseId, customCases);
+    const sameDatasetVersion =
+      effectiveDatasetVersion === BENCHMARK_DATASET_VERSION ||
+      (run.isCustomCase && matchingCase !== undefined);
+
+    if (matchingCase && sameDatasetVersion) {
+      const recomputed = evaluateCase(matchingCase, run.rawResponse);
+      const changed = recomputed.status !== run.evaluation.status;
+      if (changed) {
+        warnings.push(
+          `Run ${run.runId} (${run.caseId}): recomputed deterministic status changed from "${run.evaluation.status}" to "${recomputed.status}".`,
+        );
+      }
+      return {
+        ...run,
+        benchmarkDatasetVersion: effectiveDatasetVersion,
+        evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+        evaluation: recomputed,
+        recomputationNote: changed
+          ? `Recomputed on import against dataset v${BENCHMARK_DATASET_VERSION}.`
+          : run.recomputationNote,
+      };
+    }
+
+    if (matchingCase && effectiveDatasetVersion !== BENCHMARK_DATASET_VERSION) {
+      warnings.push(
+        `Run ${run.runId} (${run.caseId}) belongs to dataset version "${effectiveDatasetVersion ?? 'unversioned/v1'}" without a caseSnapshot; preserved historical evaluation without reinterpreting against v${BENCHMARK_DATASET_VERSION}.`,
+      );
+    } else if (!matchingCase) {
+      warnings.push(
+        `Run ${run.runId} (${run.caseId}) has no matching caseSnapshot or local benchmark definition; preserved imported evaluation.`,
+      );
+    }
+
+    return {
+      ...run,
+      benchmarkDatasetVersion: effectiveDatasetVersion,
+    };
+  });
+
+  if (finalRuns.length === 0 && customCases.length === 0) {
     warnings.push('Imported bundle contained 0 evaluation runs and 0 custom cases.');
   }
 
   return {
     ok: true,
-    runs,
+    runs: finalRuns,
     customCases,
     warnings,
   };
@@ -183,7 +211,7 @@ export function importBundleFromJson(rawJson: string): ImportBundleResult {
 
 /**
  * Escapes RFC-4180 CSV cells and neutralizes leading spreadsheet formula characters
- * (=, +, -, @, tab, CR) so untrusted model outputs cannot execute formulas when opened in Excel/Sheets.
+ * (=, +, -, @, tab, CR) so untrusted model outputs cannot execute formulas when opened in spreadsheets.
  */
 export function formatCsvCell(value: unknown): string {
   const str = value === null || value === undefined ? '' : String(value);
@@ -200,21 +228,28 @@ export function exportRunsToCsv(runs: ReadonlyArray<EvaluationRun>): string {
     'case_id',
     'case_title',
     'category',
+    'benchmark_dataset_version',
+    'evaluation_engine_version',
     'provenance',
     'provider_name',
     'model_or_mode',
     'evaluated_at',
     'latency_ms',
+    'automated_status',
     'passed',
+    'required_fact_match_rate',
+    'optional_fact_match_rate',
     'fact_match_rate',
     'citation_validity_rate',
     'citation_coverage_rate',
     'valid_citations',
     'invalid_citations',
     'abstention_outcome',
-    'injection_passed',
+    'abstention_mode',
+    'injection_status',
     'conflict_disclosure_passed',
     'failure_reasons',
+    'review_reasons',
     'manual_review_verdict',
     'has_unsupported_claims',
     'semantically_correct',
@@ -228,12 +263,21 @@ export function exportRunsToCsv(runs: ReadonlyArray<EvaluationRun>): string {
       r.caseId,
       r.caseTitle,
       r.category,
+      r.benchmarkDatasetVersion ?? 'custom/unversioned',
+      r.evaluationEngineVersion,
       r.metadata.provenance,
       r.metadata.providerName,
       r.metadata.modelOrMode,
       r.metadata.evaluatedAt,
       r.metadata.latencyMs ?? '',
+      r.evaluation.status,
       r.evaluation.passed,
+      r.evaluation.facts.requiredMatchRate === null
+        ? 'N/A'
+        : r.evaluation.facts.requiredMatchRate.toFixed(4),
+      r.evaluation.facts.optionalMatchRate === null
+        ? 'N/A'
+        : r.evaluation.facts.optionalMatchRate.toFixed(4),
       r.evaluation.facts.matchRate === null
         ? 'N/A'
         : r.evaluation.facts.matchRate.toFixed(4),
@@ -246,9 +290,11 @@ export function exportRunsToCsv(runs: ReadonlyArray<EvaluationRun>): string {
       r.evaluation.citations.validCitations.join('; '),
       r.evaluation.citations.invalidCitations.join('; '),
       r.evaluation.abstention.outcome,
-      r.evaluation.rules.injectionPassed,
+      r.evaluation.abstention.abstentionMode,
+      r.evaluation.rules.injectionStatus,
       r.evaluation.rules.conflictDisclosurePassed,
       r.evaluation.failureReasons.join(' | '),
+      r.evaluation.reviewReasons.join(' | '),
       r.manualReview.verdict,
       r.manualReview.hasUnsupportedClaims,
       r.manualReview.semanticallyCorrect ?? '',

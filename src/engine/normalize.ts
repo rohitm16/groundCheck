@@ -1,6 +1,6 @@
 /**
  * Deterministic text normalization and boundary-safe matching helpers.
- * No external dependencies; designed to remain portable across browser, Vitest, and future CLI/API tools.
+ * No external dependencies; portable across browser, Vitest, and future CLI/API tools.
  */
 
 export function normalizeText(input: string): string {
@@ -20,6 +20,11 @@ export function normalizeText(input: string): string {
     .trim();
 }
 
+/**
+ * Strips thousands commas, normalizes spacing around % and $, and collapses exact
+ * trailing ".00" on dollar currency values ($48,000.00 -> $48000) while preserving
+ * non-zero decimals ($48,000.50) and non-currency decimals (99.95%, .25%).
+ */
 export function normalizeNumericTokens(normalized: string): string {
   if (!normalized) {
     return '';
@@ -29,6 +34,8 @@ export function normalizeNumericTokens(normalized: string): string {
     .replace(/(?<=\d),(?=\d{3}\b)/g, '')
     .replace(/(?<=\d)\s+%/g, '%')
     .replace(/\$\s+(?=\d)/g, '$')
+    .replace(/(\$\d+)\.00(?![0-9])/g, '$1')
+    .replace(/\b(\d+)\.00(?=\s*(?:dollars?|usd)\b)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -41,6 +48,16 @@ export function escapeRegex(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+export function splitIntoSentences(text: string): string[] {
+  if (!text) {
+    return [];
+  }
+  return text
+    .split(/[?!;\n]+|\.(?!\d)/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export interface TextMatchSpan {
   index: number;
   length: number;
@@ -48,9 +65,13 @@ export interface TextMatchSpan {
 }
 
 /**
- * Finds occurrences of `needle` inside `haystack` with alphanumeric and decimal boundaries
- * so "10" does not match "100", "4" does not match "4.5", and "cat" does not match "catalog",
- * while still allowing sentence-ending punctuation like "$444." or "99.95%." to match.
+ * Finds occurrences of `needle` inside `haystack` with strict alphanumeric, sign,
+ * and decimal boundaries:
+ * - "25%" does NOT match ".25%", "-25%", "125%", or "25.5%"
+ * - "10" does NOT match "100" or "10.5"
+ * - "4" does NOT match "4.5"
+ * - "cat" does NOT match "catalog"
+ * - Sentence-ending punctuation like "$444." or "99.95%." still matches.
  */
 export function findBoundedMatches(haystack: string, needle: string): TextMatchSpan[] {
   if (!haystack || !needle) {
@@ -62,11 +83,11 @@ export function findBoundedMatches(haystack: string, needle: string): TextMatchS
 
   let prefixBoundary = '';
   if (/[0-9]/.test(firstChar)) {
-    prefixBoundary = '(?<![a-z0-9]|[0-9]\\.)';
+    prefixBoundary = '(?<![a-z0-9.\\-\\u2212])';
   } else if (/[a-z]/i.test(firstChar)) {
     prefixBoundary = '(?<![a-z0-9])';
   } else if (firstChar === '$') {
-    prefixBoundary = '(?<![a-z0-9$])';
+    prefixBoundary = '(?<![a-z0-9$\\-\\u2212])';
   }
 
   let suffixBoundary = '';

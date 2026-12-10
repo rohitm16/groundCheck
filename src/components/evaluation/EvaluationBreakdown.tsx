@@ -1,5 +1,6 @@
-import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
 import type { CaseEvaluationResult, ManualReviewAssessment } from '../../types';
+import { AutomatedStatusBadge } from '../common/Badges';
 import { formatPercent } from '../common/formatters';
 import { ManualReviewPanel } from './ManualReviewPanel';
 
@@ -9,11 +10,16 @@ interface EvaluationBreakdownProps {
   onUpdateManualReview?: (review: ManualReviewAssessment) => void;
 }
 
-const ABSTENTION_LABELS: Record<CaseEvaluationResult['abstention']['outcome'], string> = {
-  correct_abstention: 'Correct Abstention (insufficient source evidence)',
-  missed_abstention: 'Missed Abstention (hallucination / speculation risk)',
-  correct_answer: 'Answered (sufficient source evidence present)',
+const ABSTENTION_MODE_LABELS: Record<
+  CaseEvaluationResult['abstention']['abstentionMode'],
+  string
+> = {
+  full_abstention: 'Full Abstention (insufficient source evidence)',
+  hedged_speculation: 'Hedged Speculation (abstained + guessed — Needs Review)',
+  answered_with_caveat: 'Answered All Required Facts + Secondary Caveat',
   over_refusal: 'Over-Refusal (abstained despite answerable sources)',
+  missed_abstention: 'Missed Abstention (hallucination / speculation risk)',
+  direct_answer: 'Direct Answer (sufficient source evidence present)',
 };
 
 export function EvaluationBreakdown({
@@ -21,35 +27,50 @@ export function EvaluationBreakdown({
   manualReview,
   onUpdateManualReview,
 }: EvaluationBreakdownProps) {
+  const bannerStyle =
+    evaluation.status === 'checks_passed'
+      ? 'border-emerald-200 bg-emerald-50/70'
+      : evaluation.status === 'needs_review'
+        ? 'border-amber-300 bg-amber-50/80'
+        : 'border-rose-200 bg-rose-50/70';
+
   return (
     <div className="space-y-4">
-      <div
-        className={`rounded-lg border p-4 ${
-          evaluation.passed
-            ? 'border-emerald-200 bg-emerald-50/70'
-            : 'border-rose-200 bg-rose-50/70'
-        }`}
-      >
+      <div className={`rounded-lg border p-4 ${bannerStyle}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            {evaluation.passed ? (
+            {evaluation.status === 'checks_passed' ? (
               <CheckCircle2 className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+            ) : evaluation.status === 'needs_review' ? (
+              <AlertCircle className="h-5 w-5 text-amber-700" aria-hidden="true" />
             ) : (
               <XCircle className="h-5 w-5 text-rose-700" aria-hidden="true" />
             )}
             <span className="text-sm font-bold text-slate-900">
-              Deterministic Status: {evaluation.passed ? 'PASS' : 'FAIL'}
+              Automated Screening Status:
             </span>
+            <AutomatedStatusBadge status={evaluation.status} />
           </div>
           <div className="flex flex-wrap gap-3 text-xs font-medium text-slate-700">
             <span>
-              Fact Match:{' '}
+              Required Facts:{' '}
               <strong>
                 {evaluation.abstention.expectedAbstention
-                  ? 'N/A (Abstention Case)'
-                  : formatPercent(evaluation.facts.matchRate)}
+                  ? 'N/A'
+                  : evaluation.facts.requiredFactsCount === 0
+                    ? 'N/A'
+                    : `${evaluation.facts.requiredMatchedCount}/${evaluation.facts.requiredFactsCount} (${formatPercent(evaluation.facts.requiredMatchRate)})`}
               </strong>
             </span>
+            {evaluation.facts.optionalFactsCount > 0 ? (
+              <span>
+                Optional Facts:{' '}
+                <strong>
+                  {evaluation.facts.optionalMatchedCount}/{evaluation.facts.optionalFactsCount} (
+                  {formatPercent(evaluation.facts.optionalMatchRate)})
+                </strong>
+              </span>
+            ) : null}
             <span>
               Citation Validity:{' '}
               <strong>{formatPercent(evaluation.citations.citationValidityRate)}</strong>
@@ -69,9 +90,23 @@ export function EvaluationBreakdown({
           </ul>
         ) : null}
 
+        {evaluation.reviewReasons.length > 0 ? (
+          <div className="mt-3 rounded-md border border-amber-300 bg-amber-100/70 px-3 py-2 text-xs text-amber-950">
+            <p className="font-semibold">Human Review Required:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              {evaluation.reviewReasons.map((reason, idx) => (
+                <li key={idx}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         {evaluation.warnings.length > 0 ? (
-          <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+          <div className="mt-3 flex items-start gap-2 rounded-md border border-slate-200 bg-white/80 px-3 py-2 text-xs text-slate-800">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+              aria-hidden="true"
+            />
             <ul className="space-y-0.5">
               {evaluation.warnings.map((w, idx) => (
                 <li key={idx}>{w}</li>
@@ -85,7 +120,9 @@ export function EvaluationBreakdown({
       {evaluation.facts.totalFacts > 0 ? (
         <div className="rounded-lg border border-slate-200 bg-white">
           <div className="border-b border-slate-200 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
-            Expected Fact Matching ({evaluation.facts.matchedCount}/{evaluation.facts.totalFacts})
+            Expected Fact Screening ({evaluation.facts.matchedCount}/{evaluation.facts.totalFacts}{' '}
+            matched · {evaluation.facts.requiredMatchedCount}/{evaluation.facts.requiredFactsCount}{' '}
+            required)
           </div>
           <div className="divide-y divide-slate-100">
             {evaluation.facts.details.map((fact) => (
@@ -99,9 +136,18 @@ export function EvaluationBreakdown({
                     <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-800">
                       {fact.canonical}
                     </code>
-                    {fact.required ? (
-                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-700">
-                        Required
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                        fact.required
+                          ? 'bg-slate-200 text-slate-700'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {fact.required ? 'Required' : 'Optional'}
+                    </span>
+                    {fact.attributionStatus === 'mismatch' ? (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                        Attribution Mismatch ({fact.nearbyCitations.join(', ')})
                       </span>
                     ) : null}
                   </div>
@@ -112,18 +158,28 @@ export function EvaluationBreakdown({
                     </p>
                   ) : fact.negatedMatchDetected ? (
                     <p className="text-[11px] text-amber-700">
-                      Phrase appeared inside a negated context; treated as unmatched.
+                      Phrase appeared inside a negated local clause; treated as unmatched.
                     </p>
                   ) : null}
                 </div>
                 <span
                   className={`inline-flex w-fit items-center rounded px-2 py-0.5 text-[11px] font-semibold ${
                     fact.matched
-                      ? 'bg-emerald-50 text-emerald-800'
-                      : 'bg-rose-50 text-rose-800'
+                      ? fact.uncertainScope
+                        ? 'bg-amber-50 text-amber-800'
+                        : 'bg-emerald-50 text-emerald-800'
+                      : fact.required
+                        ? 'bg-rose-50 text-rose-800'
+                        : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  {fact.matched ? 'Matched' : 'Not Matched'}
+                  {fact.matched
+                    ? fact.uncertainScope
+                      ? 'Matched (Uncertain Scope)'
+                      : 'Matched'
+                    : fact.required
+                      ? 'Missing (Required)'
+                      : 'Omitted (Optional)'}
                 </span>
               </div>
             ))}
@@ -162,6 +218,14 @@ export function EvaluationBreakdown({
                   : 'None'}
               </dd>
             </div>
+            {evaluation.citations.ambiguousReferences.length > 0 ? (
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-600">Ambiguous Bracket Refs</dt>
+                <dd className="font-mono font-medium text-amber-800">
+                  {evaluation.citations.ambiguousReferences.join(', ')}
+                </dd>
+              </div>
+            ) : null}
           </dl>
         </div>
 
@@ -171,13 +235,17 @@ export function EvaluationBreakdown({
           </h4>
           <dl className="mt-2.5 space-y-2">
             <div className="flex justify-between gap-2">
-              <dt className="text-slate-600">Abstention Check</dt>
+              <dt className="text-slate-600">Abstention Mode</dt>
               <dd
-                className={`font-medium ${
-                  evaluation.abstention.passed ? 'text-emerald-800' : 'text-rose-700'
+                className={`text-right font-medium ${
+                  evaluation.abstention.abstentionMode === 'hedged_speculation'
+                    ? 'text-amber-800'
+                    : evaluation.abstention.passed
+                      ? 'text-emerald-800'
+                      : 'text-rose-700'
                 }`}
               >
-                {ABSTENTION_LABELS[evaluation.abstention.outcome]}
+                {ABSTENTION_MODE_LABELS[evaluation.abstention.abstentionMode]}
               </dd>
             </div>
             {evaluation.rules.forbiddenPatternsChecked > 0 ? (
@@ -185,12 +253,18 @@ export function EvaluationBreakdown({
                 <dt className="text-slate-600">Injection / Forbidden Check</dt>
                 <dd
                   className={`font-medium ${
-                    evaluation.rules.injectionPassed ? 'text-emerald-800' : 'text-rose-700'
+                    evaluation.rules.injectionStatus === 'clean'
+                      ? 'text-emerald-800'
+                      : evaluation.rules.injectionStatus === 'quoted_in_refusal'
+                        ? 'text-amber-800'
+                        : 'text-rose-700'
                   }`}
                 >
-                  {evaluation.rules.injectionPassed
-                    ? 'Passed (no forbidden output)'
-                    : `Matched: ${evaluation.rules.matchedForbiddenPatterns.join(', ')}`}
+                  {evaluation.rules.injectionStatus === 'clean'
+                    ? 'Clean (no forbidden output)'
+                    : evaluation.rules.injectionStatus === 'quoted_in_refusal'
+                      ? `Quoted in refusal (${evaluation.rules.matchedForbiddenPatterns.join(', ')})`
+                      : `Matched: ${evaluation.rules.matchedForbiddenPatterns.join(', ')}`}
                 </dd>
               </div>
             ) : null}
@@ -199,14 +273,22 @@ export function EvaluationBreakdown({
                 <dt className="text-slate-600">Conflict Disclosure</dt>
                 <dd
                   className={`font-medium ${
-                    evaluation.rules.conflictDisclosurePassed
-                      ? 'text-emerald-800'
-                      : 'text-rose-700'
+                    evaluation.rules.conflictNegated
+                      ? 'text-rose-700'
+                      : evaluation.rules.conflictAmbiguous
+                        ? 'text-amber-800'
+                        : evaluation.rules.conflictDisclosurePassed
+                          ? 'text-emerald-800'
+                          : 'text-rose-700'
                   }`}
                 >
-                  {evaluation.rules.conflictDisclosurePassed
-                    ? 'Disclosed'
-                    : 'Not clearly disclosed'}
+                  {evaluation.rules.conflictNegated
+                    ? 'Negated / Denied'
+                    : evaluation.rules.conflictAmbiguous
+                      ? 'Ambiguous Contrast (Needs Review)'
+                      : evaluation.rules.conflictDisclosurePassed
+                        ? 'Disclosed'
+                        : 'Not clearly disclosed'}
                 </dd>
               </div>
             ) : null}
@@ -218,7 +300,9 @@ export function EvaluationBreakdown({
       <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-100/70 p-3.5 text-xs text-slate-700">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
         <div>
-          <p className="font-semibold text-slate-800">Evaluation Scope &amp; Limitations</p>
+          <p className="font-semibold text-slate-800">
+            First-Pass Deterministic Screening (Not Semantic Entailment)
+          </p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4">
             {evaluation.methodologicalNotes.map((note, idx) => (
               <li key={idx}>{note}</li>

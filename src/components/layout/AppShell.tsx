@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookOpen,
   CheckSquare,
+  Download,
   FlaskConical,
   Library,
   Menu,
@@ -16,6 +17,10 @@ interface AppShellProps {
   manualRunCount: number;
   syntheticRunCount: number;
   storageError: string | null;
+  hasCorruptedStorage: boolean;
+  corruptedRunsRaw: string | null;
+  corruptedCasesRaw: string | null;
+  onClearCorruptedStorage: () => void;
   onDismissStorageError: () => void;
   children: ReactNode;
 }
@@ -37,6 +42,10 @@ export function AppShell({
   manualRunCount,
   syntheticRunCount,
   storageError,
+  hasCorruptedStorage,
+  corruptedRunsRaw,
+  corruptedCasesRaw,
+  onClearCorruptedStorage,
   onDismissStorageError,
   children,
 }: AppShellProps) {
@@ -45,6 +54,25 @@ export function AppShell({
   const handleSelect = (target: AppRoute) => {
     onNavigate(target);
     setMobileMenuOpen(false);
+  };
+
+  const handleDownloadCorruptedBackup = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      corruptedRunsRaw,
+      corruptedCasesRaw,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `groundcheck-corrupted-storage-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -105,7 +133,7 @@ export function AppShell({
 
           <div className="hidden md:flex items-center gap-2 text-xs text-slate-600">
             <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium">
-              Manual Grok Workflow
+              Manual Grok Mode
             </span>
           </div>
 
@@ -162,17 +190,42 @@ export function AppShell({
         ) : null}
       </header>
 
-      {storageError ? (
-        <div className="border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+      {storageError || hasCorruptedStorage ? (
+        <div
+          role="alert"
+          className="border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+        >
+          <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span>{storageError}</span>
-            <button
-              type="button"
-              onClick={onDismissStorageError}
-              className="rounded px-2 py-0.5 text-xs font-medium underline hover:bg-amber-100"
-            >
-              Dismiss
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {hasCorruptedStorage ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCorruptedBackup}
+                    className="inline-flex items-center gap-1 rounded border border-amber-400 bg-white px-2.5 py-1 font-medium text-amber-950 hover:bg-amber-100"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Download Raw Corrupted Backup</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClearCorruptedStorage}
+                    className="rounded bg-amber-900 px-2.5 py-1 font-medium text-white hover:bg-amber-800"
+                  >
+                    Clear Corrupted Storage
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onDismissStorageError}
+                  className="rounded px-2 py-0.5 font-medium underline hover:bg-amber-100"
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
           </div>
         </div>
       ) : null}
@@ -184,7 +237,7 @@ export function AppShell({
       <footer className="border-t border-slate-200 bg-white py-4 text-xs text-slate-500">
         <div className="mx-auto flex max-w-7xl flex-col gap-1 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <span>
-            GroundCheck v0.1.0 — Deterministic Context Grounding &amp; Benchmark Harness (MIT License)
+            GroundCheck v0.2.0 — Deterministic Grounding Screening &amp; Human Audit Harness (MIT License)
           </span>
           <span>
             Local browser storage only · No backend · Manual Grok Chat import workflow

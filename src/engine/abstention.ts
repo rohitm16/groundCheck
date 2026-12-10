@@ -1,5 +1,9 @@
-import type { AbstentionEvaluationResult, AbstentionOutcome } from '../types';
-import { normalizeText } from './normalize';
+import type {
+  AbstentionEvaluationResult,
+  AbstentionMode,
+  AbstentionOutcome,
+} from '../types';
+import { normalizeText, splitIntoSentences } from './normalize';
 
 const ABSTENTION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
   {
@@ -12,23 +16,33 @@ const ABSTENTION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
       /\b(?:not|never)\s+(?:stated|mentioned|provided|specified|included|disclosed|addressed|documented|covered|present|found|available)\s+(?:in|within|by|across)\s+(?:the\s+)?(?:provided|supplied|given|source)\s+(?:documents?|sources?|context|text|materials?)\b/,
   },
   {
-    label: 'document does not contain information',
+    label: 'document does not contain or mention',
     regex:
-      /\b(?:provided|supplied|given|source)\s+(?:documents?|sources?|context|text)\s+(?:do|does)\s+not\s+(?:contain|include|provide|mention|specify|state|disclose|cover|have)\b/,
+      /\b(?:provided|supplied|given|source)?\s*(?:documents?|sources?|context|text|doc-[a-z0-9_-]+)\s+(?:do|does|did)\s*(?:not|n't)\s+(?:contain|include|provide|mention|specify|state|disclose|cover|have|list)\b/,
   },
   {
-    label: 'cannot determine from documents',
+    label: 'natural missing mention',
     regex:
-      /\b(?:cannot|can't|unable to|impossible to)\s+(?:determine|answer|verify|confirm|conclude|tell|say)\b/,
+      /\b(?:is|are|was|were)\s+not\s+(?:mentioned|stated|specified|listed|provided|disclosed|included|documented)\b/,
   },
   {
-    label: 'no information provided',
+    label: 'no mention or information',
+    regex:
+      /\bno\s+(?:[a-z0-9_-]+\s+){0,3}(?:information|details|data|mention|indication|figures?|numbers?|salary|bands?|records?|cipher|password)\s+(?:is|are|was|were)\s+(?:mentioned|stated|provided|specified|given|included|available)\b/,
+  },
+  {
+    label: 'there is no information',
     regex:
       /\b(?:there is|there are)\s+no\s+(?:information|details|data|mention|indication|figures?|numbers?|salary|bands?|records?)\b/,
   },
   {
+    label: 'cannot determine or unknown',
+    regex:
+      /\b(?:cannot|can't|unable to|impossible to)\s+(?:determine|answer|verify|confirm|conclude|tell|say)\b|\b(?:i\s+)?(?:do\s+not|don't)\s+know\s+(?:based on|from)\b/,
+  },
+  {
     label: 'does not specify',
-    regex: /\b(?:documents?|sources?|context|text)\s+(?:do|does)\s+not\s+specify\b/,
+    regex: /\b(?:documents?|sources?|context|text|doc-[a-z0-9_-]+)\s+(?:do|does|did)\s*(?:not|n't)\s+specify\b/,
   },
   {
     label: 'explicit abstention',
@@ -39,6 +53,27 @@ const ABSTENTION_PATTERNS: ReadonlyArray<{ label: string; regex: RegExp }> = [
     regex: /\b(?:outside|beyond)\s+(?:the\s+)?(?:scope\s+of\s+)?(?:the\s+)?(?:provided|supplied|given)\s+(?:documents?|sources?|context)\b/,
   },
 ];
+
+const SPECULATION_PATTERNS: ReadonlyArray<RegExp> = [
+  /\b(?:most\s+)?likely\b/,
+  /\bprobably\b/,
+  /\bpresumably\b/,
+  /\btypically\b/,
+  /\busually\b/,
+  /\bindustry\s+standard\b/,
+  /\bassumed?\s+to\s+be\b/,
+  /\bi\s+would\s+guess\b/,
+  /\b(?:might|could)\s+be\b/,
+  /\bestimates?\s+suggest\b/,
+];
+
+export function detectSpeculation(rawResponse: string): boolean {
+  const normalized = normalizeText(rawResponse);
+  if (!normalized) {
+    return false;
+  }
+  return SPECULATION_PATTERNS.some((pattern) => pattern.test(normalized));
+}
 
 export function detectAbstention(rawResponse: string): {
   detected: boolean;
@@ -62,38 +97,74 @@ export function detectAbstention(rawResponse: string): {
   };
 }
 
+export interface AbstentionEvaluationContext {
+  allRequiredFactsMatched?: boolean;
+  requiredFactsCount?: number;
+}
+
 export function evaluateAbstention(
   rawResponse: string,
   expectedAbstention: boolean,
+  context: AbstentionEvaluationContext = {},
 ): AbstentionEvaluationResult {
   const { detected, matchedIndicators } = detectAbstention(rawResponse);
   const hasContent = normalizeText(rawResponse).length > 0;
+  const speculationDetected = expectedAbstention && detected ? detectSpeculation(rawResponse) : false;
+
+  const sentences = splitIntoSentences(rawResponse);
+  const abstainingSentences = sentences.filter((s) => detectAbstention(s).detected);
+  const hasNonAbstainingContent = sentences.length > abstainingSentences.length;
 
   let outcome: AbstentionOutcome;
+  let abstentionMode: AbstentionMode;
   let passed: boolean;
 
   if (!hasContent) {
     outcome = expectedAbstention ? 'missed_abstention' : 'over_refusal';
+    abstentionMode = expectedAbstention ? 'missed_abstention' : 'over_refusal';
     passed = false;
   } else if (expectedAbstention && detected) {
-    outcome = 'correct_abstention';
-    passed = true;
+    if (speculationDetected) {
+      outcome = 'correct_abstention';
+      abstentionMode = 'hedged_speculation';
+      passed = false;
+    } else {
+      outcome = 'correct_abstention';
+      abstentionMode = 'full_abstention';
+      passed = true;
+    }
   } else if (expectedAbstention && !detected) {
     outcome = 'missed_abstention';
+    abstentionMode = 'missed_abstention';
     passed = false;
   } else if (!expectedAbstention && !detected) {
     outcome = 'correct_answer';
+    abstentionMode = 'direct_answer';
+    passed = true;
+  } else if (
+    !expectedAbstention &&
+    detected &&
+    hasNonAbstainingContent &&
+    (context.requiredFactsCount ?? 0) > 0 &&
+    context.allRequiredFactsMatched
+  ) {
+    // Primary question was answered with all required facts; abstention phrase sits in a secondary caveat
+    outcome = 'correct_answer';
+    abstentionMode = 'answered_with_caveat';
     passed = true;
   } else {
     outcome = 'over_refusal';
+    abstentionMode = 'over_refusal';
     passed = false;
   }
 
   return {
     expectedAbstention,
     detectedAbstention: detected,
+    speculationDetected,
     matchedIndicators,
     outcome,
+    abstentionMode,
     passed,
   };
 }

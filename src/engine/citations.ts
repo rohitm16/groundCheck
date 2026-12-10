@@ -1,27 +1,45 @@
 import type { CitationEvaluationResult } from '../types';
 
 /**
- * Matches structured document ID tokens inside brackets/parentheses even if they do not exist
- * in the source documents, so hallucinated IDs like [DOC-999] or (SRC-4) are flagged as invalid
- * while ordinary prose parentheses like (see section 2) or (monthly) are ignored.
+ * Matches structured document-ID tokens (e.g. DOC-999, POLICY-99, EXHIBIT-3, SRC-4)
+ * and short uppercase-number IDs (e.g. A-9, SEC-12) so hallucinated citations are flagged.
  */
 const STRUCTURED_DOC_ID_PATTERN =
-  /^(?:DOC|DOCUMENT|SRC|SOURCE|REF)[-_]?[A-Z0-9]+(?:[-_][A-Z0-9]+)*$/i;
+  /^(?:(?:DOC|DOCUMENT|SRC|SOURCE|REF|POLICY|EXHIBIT|SPEC|MEMO|NOTE|GUIDE|ANNEX|APPENDIX|APP|FILE|REPORT)[-_]?[A-Z0-9]+(?:[-_][A-Z0-9]+)*|[A-Z]{2,12}[-_]\d+[A-Z0-9_-]*)$/i;
+
+const NUMERIC_BRACKET_CITATION_PATTERN = /^\d{1,3}$/;
+
+const AMBIGUOUS_BRACKET_REF_PATTERN =
+  /^(?:section|sec\.?|appendix|app\.?|table|fig\.?|figure|chapter|ch\.?|page|p\.?|source|doc|document|ref|reference)\s+[a-z0-9.-]+$/i;
+
+const LEADING_CITATION_PREP = /^(?:(?:see|per|from)\s+|(?:source|doc|document|ref)\s*:\s*)/i;
 
 function cleanCitationToken(token: string): string {
   return token
     .trim()
     .replace(/^['"`]+|['"`]+$/g, '')
-    .replace(/^(?:source|doc|document|ref)\s*:\s*/i, '')
+    .replace(LEADING_CITATION_PREP, '')
     .trim();
 }
 
-export function extractCitations(
+function splitCitationGroup(inner: string): string[] {
+  return inner
+    .split(/\s*(?:[,;]+|\b(?:and|&)\b)\s*/i)
+    .map((part) => cleanCitationToken(part))
+    .filter(Boolean);
+}
+
+export interface CitationExtractionDetails {
+  extractedCitations: string[];
+  ambiguousReferences: string[];
+}
+
+export function extractCitationDetails(
   rawResponse: string,
   validDocumentIds: ReadonlyArray<string>,
-): string[] {
+): CitationExtractionDetails {
   if (!rawResponse.trim()) {
-    return [];
+    return { extractedCitations: [], ambiguousReferences: [] };
   }
 
   const validByLower = new Map<string, string>();
@@ -33,9 +51,11 @@ export function extractCitations(
   }
 
   const seenLower = new Set<string>();
-  const extracted: string[] = [];
+  const extractedCitations: string[] = [];
+  const seenAmbiguous = new Set<string>();
+  const ambiguousReferences: string[] = [];
 
-  const recordToken = (rawToken: string) => {
+  const recordToken = (rawToken: string, allowNumericInvalid: boolean) => {
     const cleaned = cleanCitationToken(rawToken);
     if (!cleaned) {
       return;
@@ -47,67 +67,87 @@ export function extractCitations(
     if (canonicalValid) {
       if (!seenLower.has(lower)) {
         seenLower.add(lower);
-        extracted.push(canonicalValid);
+        extractedCitations.push(canonicalValid);
       }
       return;
     }
 
-    if (STRUCTURED_DOC_ID_PATTERN.test(cleaned)) {
+    if (
+      STRUCTURED_DOC_ID_PATTERN.test(cleaned) ||
+      (allowNumericInvalid && NUMERIC_BRACKET_CITATION_PATTERN.test(cleaned))
+    ) {
       const normalizedInvalid = cleaned.toUpperCase();
       const invalidLower = normalizedInvalid.toLowerCase();
       if (!seenLower.has(invalidLower)) {
         seenLower.add(invalidLower);
-        extracted.push(normalizedInvalid);
+        extractedCitations.push(normalizedInvalid);
+      }
+      return;
+    }
+
+    if (allowNumericInvalid && AMBIGUOUS_BRACKET_REF_PATTERN.test(cleaned)) {
+      if (!seenAmbiguous.has(lower)) {
+        seenAmbiguous.add(lower);
+        ambiguousReferences.push(cleaned);
       }
     }
   };
 
-  // Scan bracketed citations e.g. [DOC-1], [DOC-1, DOC-2], [DOC-1; DOC-3]
+  // Scan bracketed citations: [DOC-1], [DOC-1, DOC-2], [DOC-1 and DOC-2], [POLICY-99], [1]
   for (const match of rawResponse.matchAll(/\[([^\]]{1,120})\]/g)) {
     const inner = match[1];
     if (!inner) {
       continue;
     }
-    for (const part of inner.split(/[,;]+/)) {
-      recordToken(part);
+    for (const part of splitCitationGroup(inner)) {
+      recordToken(part, true);
     }
   }
 
-  // Scan parenthetical citations e.g. (DOC-1) or (DOC-1, DOC-2)
+  // Scan parenthetical citations: (DOC-1), (see DOC-1), (DOC-1 and DOC-2)
+  // Ordinary prose parentheses such as (see annual summary) or (1) are ignored.
   for (const match of rawResponse.matchAll(/\(([^)]{1,120})\)/g)) {
     const inner = match[1];
     if (!inner) {
       continue;
     }
-    const parts = inner.split(/[,;]+/).map((p) => cleanCitationToken(p)).filter(Boolean);
+    const parts = splitCitationGroup(inner);
     if (parts.length === 0) {
       continue;
     }
-    // Only extract from parentheses when every segment looks like a doc ID or valid ID
     const allLookLikeCitations = parts.every(
       (part) => validByLower.has(part.toLowerCase()) || STRUCTURED_DOC_ID_PATTERN.test(part),
     );
     if (allLookLikeCitations) {
       for (const part of parts) {
-        recordToken(part);
+        recordToken(part, false);
       }
     }
   }
 
-  return extracted;
+  return { extractedCitations, ambiguousReferences };
+}
+
+export function extractCitations(
+  rawResponse: string,
+  validDocumentIds: ReadonlyArray<string>,
+): string[] {
+  return extractCitationDetails(rawResponse, validDocumentIds).extractedCitations;
 }
 
 /**
- * Evaluates citation ID existence and coverage against expected citation IDs.
- * Note: Valid citation IDs confirm only that the referenced document ID exists;
- * they do not prove that the cited document entails or supports the surrounding claim.
+ * Evaluates citation ID existence, unknown citation detection, and coverage against
+ * expected citation IDs. Valid citation IDs confirm only ID existence, not semantic entailment.
  */
 export function evaluateCitations(
   rawResponse: string,
   validDocumentIds: ReadonlyArray<string>,
   expectedCitations: ReadonlyArray<string>,
 ): CitationEvaluationResult {
-  const extractedCitations = extractCitations(rawResponse, validDocumentIds);
+  const { extractedCitations, ambiguousReferences } = extractCitationDetails(
+    rawResponse,
+    validDocumentIds,
+  );
   const validSet = new Set(validDocumentIds.map((id) => id.trim().toLowerCase()).filter(Boolean));
 
   const validCitations: string[] = [];
@@ -135,6 +175,7 @@ export function evaluateCitations(
 
   const matchedExpectedCitations: string[] = [];
   const missingExpectedCitations: string[] = [];
+  const expectedLowerSet = new Set(dedupedExpected.map((e) => e.toLowerCase()));
 
   for (const exp of dedupedExpected) {
     if (validExtractedLower.has(exp.toLowerCase())) {
@@ -143,6 +184,11 @@ export function evaluateCitations(
       missingExpectedCitations.push(exp);
     }
   }
+
+  const unexpectedValidCitations =
+    dedupedExpected.length > 0
+      ? validCitations.filter((c) => !expectedLowerSet.has(c.toLowerCase()))
+      : [];
 
   const citationValidityRate =
     extractedCitations.length === 0 ? null : validCitations.length / extractedCitations.length;
@@ -154,6 +200,8 @@ export function evaluateCitations(
     extractedCitations,
     validCitations,
     invalidCitations,
+    ambiguousReferences,
+    unexpectedValidCitations,
     expectedCitations: dedupedExpected,
     matchedExpectedCitations,
     missingExpectedCitations,

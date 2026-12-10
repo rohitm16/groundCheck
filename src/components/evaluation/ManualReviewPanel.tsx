@@ -70,10 +70,10 @@ export function ManualReviewPanel({ review, onSave }: ManualReviewPanelProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="text-sm font-semibold text-slate-900">
-            Manual Reviewer Assessment
+            Independent Human Reviewer Verdict
           </h4>
           <p className="text-xs text-slate-600">
-            Record semantic accuracy, unsupported claims, and whether cited documents truly entail each claim.
+            Human verdicts are tracked separately and never overwrite automated screening checks.
           </p>
         </div>
         <ReviewVerdictBadge verdict={verdict} />
@@ -81,7 +81,7 @@ export function ManualReviewPanel({ review, onSave }: ManualReviewPanelProps) {
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className="block text-xs font-medium text-slate-700">
-          Reviewer Verdict
+          Human Verdict
           <select
             value={verdict}
             onChange={(e) => setVerdict(e.target.value as ManualReviewVerdict)}
@@ -90,7 +90,7 @@ export function ManualReviewPanel({ review, onSave }: ManualReviewPanelProps) {
             <option value="unreviewed">Unreviewed</option>
             <option value="verified_pass">Verified Pass</option>
             <option value="verified_fail">Verified Fail</option>
-            <option value="ambiguous">Ambiguous / Needs Clarification</option>
+            <option value="inconclusive">Inconclusive</option>
           </select>
         </label>
 
@@ -132,12 +132,12 @@ export function ManualReviewPanel({ review, onSave }: ManualReviewPanelProps) {
       </label>
 
       <label className="mt-3 block text-xs font-medium text-slate-700">
-        Reviewer Notes (ambiguous phrasing, hallucinations, semantic observations)
+        Reviewer Notes (semantic errors, citation mismatches, inconclusive scope)
         <textarea
           rows={2}
           value={reviewerNotes}
           onChange={(e) => setReviewerNotes(e.target.value)}
-          placeholder="Document any subtle semantic issues, unsupported additions, or edge-case reasoning..."
+          placeholder="Document any semantic issues, unsupported additions, or review conclusions..."
           className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-500 focus:outline-none"
         />
       </label>

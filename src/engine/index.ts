@@ -1,3 +1,4 @@
+export * from './version';
 export * from './normalize';
 export * from './facts';
 export * from './citations';

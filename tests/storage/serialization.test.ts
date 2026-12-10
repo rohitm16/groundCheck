@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_BENCHMARKS } from '../../src/data/benchmarks';
-import { buildEvaluationPrompt, evaluateCase } from '../../src/engine';
+import { BENCHMARK_DATASET_VERSION, BUILTIN_BENCHMARKS } from '../../src/data/benchmarks';
+import {
+  EVALUATION_ENGINE_VERSION,
+  buildEvaluationPrompt,
+  evaluateCase,
+} from '../../src/engine';
 import {
   exportBundleToJson,
   exportRunsToCsv,
@@ -17,6 +21,9 @@ function createSampleRun(): EvaluationRun {
     caseId: c.id,
     caseTitle: c.title,
     category: c.category,
+    benchmarkDatasetVersion: BENCHMARK_DATASET_VERSION,
+    evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+    caseSnapshot: c,
     prompt: buildEvaluationPrompt({ documents: c.documents, question: c.question }),
     rawResponse: response,
     metadata: {

@@ -1,17 +1,31 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Eye,
   EyeOff,
+  Play,
   Search,
   Trash2,
 } from 'lucide-react';
-import { buildEvaluationPrompt, evaluateCase } from '../../engine';
+import {
+  EVALUATION_ENGINE_VERSION,
+  buildEvaluationPrompt,
+  evaluateCase,
+} from '../../engine';
+import {
+  buildResponseSignature,
+  loadRunnerSession,
+  saveRunnerSession,
+  type RunnerSession,
+} from '../../storage';
 import {
   BENCHMARK_CATEGORIES,
+  type AutomatedCheckStatus,
   type BenchmarkCase,
   type BenchmarkCategory,
   type DifficultyLevel,
@@ -20,18 +34,20 @@ import {
   type ProvenanceType,
 } from '../../types';
 import {
+  AutomatedStatusBadge,
   CategoryBadge,
   DifficultyBadge,
-  OutcomeBadge,
   ProvenanceBadge,
 } from '../common/Badges';
-import { formatDateTime } from '../common/formatters';
 import { CopyButton } from '../common/CopyButton';
 import { EmptyState } from '../common/EmptyState';
+import { ExecutionModeBanner } from '../common/ExecutionModeBanner';
+import { formatDateTime } from '../common/formatters';
 import { EvaluationBreakdown } from '../evaluation/EvaluationBreakdown';
 
 interface BenchmarksViewProps {
   builtinCases: ReadonlyArray<BenchmarkCase>;
+  datasetVersion: string;
   customCases: ReadonlyArray<BenchmarkCase>;
   runs: ReadonlyArray<EvaluationRun>;
   onSaveRun: (run: EvaluationRun) => void;
@@ -39,10 +55,11 @@ interface BenchmarksViewProps {
   onDeleteCustomCase: (caseId: string) => void;
 }
 
-type OutcomeFilter = 'all' | 'passed' | 'failed' | 'unevaluated';
+type OutcomeFilter = 'all' | AutomatedCheckStatus | 'unevaluated';
 
 export function BenchmarksView({
   builtinCases,
+  datasetVersion,
   customCases,
   runs,
   onSaveRun,
@@ -54,16 +71,24 @@ export function BenchmarksView({
     [builtinCases, customCases],
   );
 
+  const [runnerSession, setRunnerSession] = useState<RunnerSession | null>(() =>
+    loadRunnerSession(),
+  );
+
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | BenchmarkCategory>('all');
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | DifficultyLevel>('all');
   const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>('all');
-  const [selectedCaseId, setSelectedCaseId] = useState<string>(
-    () => builtinCases[0]?.id ?? '',
-  );
+  const [selectedCaseId, setSelectedCaseId] = useState<string>(() => {
+    const existing = loadRunnerSession();
+    if (existing) {
+      return existing.caseIds[existing.currentIndex] ?? builtinCases[0]?.id ?? '';
+    }
+    return builtinCases[0]?.id ?? '';
+  });
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
 
-  // Runner state
+  // Runner form state
   const [revealTruth, setRevealTruth] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [providerName, setProviderName] = useState('xAI / Grok');
@@ -71,8 +96,13 @@ export function BenchmarksView({
   const [provenance, setProvenance] = useState<ProvenanceType>('manual_import');
   const [latencyInput, setLatencyInput] = useState('');
   const [rawResponse, setRawResponse] = useState('');
+  const [allowDuplicateSave, setAllowDuplicateSave] = useState(false);
   const [runnerError, setRunnerError] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+
+  useEffect(() => {
+    saveRunnerSession(runnerSession);
+  }, [runnerSession]);
 
   const latestRunByCase = useMemo(() => {
     const map = new Map<string, EvaluationRun>();
@@ -94,14 +124,12 @@ export function BenchmarksView({
         return false;
       }
       const latest = latestRunByCase.get(c.id);
-      if (outcomeFilter === 'passed' && (!latest || !latest.evaluation.passed)) {
-        return false;
-      }
-      if (outcomeFilter === 'failed' && (!latest || latest.evaluation.passed)) {
-        return false;
-      }
-      if (outcomeFilter === 'unevaluated' && latest) {
-        return false;
+      if (outcomeFilter !== 'all') {
+        if (outcomeFilter === 'unevaluated') {
+          if (latest) return false;
+        } else if (!latest || latest.evaluation.status !== outcomeFilter) {
+          return false;
+        }
       }
       if (q) {
         const hay = `${c.id} ${c.title} ${c.question}`.toLowerCase();
@@ -176,7 +204,66 @@ export function BenchmarksView({
     setRunnerError(null);
     setActiveRunId(null);
     setRawResponse('');
+    setAllowDuplicateSave(false);
+    if (runnerSession) {
+      const idx = runnerSession.caseIds.indexOf(id);
+      if (idx >= 0) {
+        setRunnerSession((prev) => (prev ? { ...prev, currentIndex: idx } : null));
+      }
+    }
   };
+
+  const startSequentialSession = (ids: string[]) => {
+    if (ids.length === 0) {
+      return;
+    }
+    const nextSession: RunnerSession = {
+      sessionId: `session-${Date.now()}`,
+      caseIds: ids,
+      currentIndex: 0,
+      completedRunIdsByCase: {},
+      lastSavedSignatures: {},
+      startedAt: new Date().toISOString(),
+    };
+    setRunnerSession(nextSession);
+    handleSelectCase(ids[0]!);
+  };
+
+  const stepSequentialSession = (delta: -1 | 1) => {
+    if (!runnerSession) {
+      return;
+    }
+    const nextIndex = runnerSession.currentIndex + delta;
+    if (nextIndex < 0 || nextIndex >= runnerSession.caseIds.length) {
+      return;
+    }
+    const nextId = runnerSession.caseIds[nextIndex];
+    if (!nextId) {
+      return;
+    }
+    setRunnerSession((prev) => (prev ? { ...prev, currentIndex: nextIndex } : null));
+    setSelectedCaseId(nextId);
+    setRevealTruth(false);
+    setRunnerError(null);
+    setActiveRunId(null);
+    setRawResponse('');
+    setAllowDuplicateSave(false);
+  };
+
+  const isDuplicateOfLastSaved = useMemo(() => {
+    if (!selectedCase || !rawResponse.trim()) {
+      return false;
+    }
+    const sig = buildResponseSignature(selectedCase.id, rawResponse);
+    if (runnerSession?.lastSavedSignatures[selectedCase.id] === sig) {
+      return true;
+    }
+    const latest = latestRunByCase.get(selectedCase.id);
+    if (latest && buildResponseSignature(latest.caseId, latest.rawResponse) === sig) {
+      return true;
+    }
+    return false;
+  }, [selectedCase, rawResponse, runnerSession, latestRunByCase]);
 
   const handleEvaluateAndSave = () => {
     if (!selectedCase) {
@@ -186,6 +273,13 @@ export function BenchmarksView({
     const trimmed = rawResponse.trim();
     if (!trimmed) {
       setRunnerError('Paste a model response before running evaluation.');
+      return;
+    }
+
+    if (isDuplicateOfLastSaved && !allowDuplicateSave) {
+      setRunnerError(
+        'This exact response was already saved for this case. Check "Allow duplicate save" below if you want to record it again.',
+      );
       return;
     }
 
@@ -207,6 +301,9 @@ export function BenchmarksView({
       caseTitle: selectedCase.title,
       category: selectedCase.category,
       isCustomCase: selectedCase.isCustom,
+      benchmarkDatasetVersion: selectedCase.isCustom ? null : datasetVersion,
+      evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+      caseSnapshot: selectedCase,
       prompt: generatedPrompt,
       rawResponse,
       metadata: {
@@ -230,38 +327,163 @@ export function BenchmarksView({
     onSaveRun(newRun);
     setActiveRunId(runId);
     setRawResponse('');
+    setAllowDuplicateSave(false);
+
+    if (runnerSession && runnerSession.caseIds.includes(selectedCase.id)) {
+      const sig = buildResponseSignature(selectedCase.id, rawResponse);
+      setRunnerSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              completedRunIdsByCase: {
+                ...prev.completedRunIdsByCase,
+                [selectedCase.id]: runId,
+              },
+              lastSavedSignatures: {
+                ...prev.lastSavedSignatures,
+                [selectedCase.id]: sig,
+              },
+            }
+          : null,
+      );
+    }
   };
+
+  const sessionCompletedCount = runnerSession
+    ? runnerSession.caseIds.filter((id) => Boolean(runnerSession.completedRunIdsByCase[id])).length
+    : 0;
 
   return (
     <div className="space-y-6">
-      {/* Header & Category Summary */}
+      {/* Header & Batch Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            Benchmark Library &amp; Runner
+            Benchmark Library &amp; Sequential Runner
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            {builtinCases.length} built-in grounding cases across 5 failure categories
-            {customCases.length > 0 ? ` + ${customCases.length} custom case(s)` : ''}. Select a case, copy its prompt to Grok Chat, and import the actual output.
+            {builtinCases.length} built-in cases (dataset <span className="font-mono">v{datasetVersion}</span>) across 5 categories
+            {customCases.length > 0 ? ` + ${customCases.length} custom case(s)` : ''}. Select cases to run sequentially or evaluate individually.
           </p>
         </div>
-        {checkedIds.length > 0 ? (
-          <div className="flex items-center gap-2">
-            <CopyButton
-              text={batchPromptsText}
-              label={`Copy ${checkedIds.length} Selected Prompt(s)`}
-              copiedLabel="Copied Batch"
-            />
-            <button
-              type="button"
-              onClick={() => setCheckedIds([])}
-              className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Clear Selection
-            </button>
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCheckedIds(filteredCases.map((c) => c.id))}
+            disabled={filteredCases.length === 0}
+            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Select Filtered ({filteredCases.length})
+          </button>
+          {checkedIds.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => startSequentialSession(checkedIds)}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Start Sequential Run ({checkedIds.length})</span>
+              </button>
+              <CopyButton
+                text={batchPromptsText}
+                label={`Copy ${checkedIds.length} Prompt(s)`}
+                copiedLabel="Copied Batch"
+              />
+              <button
+                type="button"
+                onClick={() => setCheckedIds([])}
+                className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Clear
+              </button>
+            </>
+          ) : null}
+        </div>
       </div>
+
+      <ExecutionModeBanner />
+
+      {/* Active / Resumable Sequential Runner Bar */}
+      {runnerSession ? (
+        <section className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-indigo-950">
+                Sequential Evaluation Session — Case {runnerSession.currentIndex + 1} of{' '}
+                {runnerSession.caseIds.length}
+              </h2>
+              <p className="text-xs text-indigo-900">
+                {sessionCompletedCount} completed ·{' '}
+                {runnerSession.caseIds.length - sessionCompletedCount} pending · Auto-saved locally to resume across reloads.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => stepSequentialSession(-1)}
+                disabled={runnerSession.currentIndex <= 0}
+                className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-2.5 py-1 text-xs font-medium text-indigo-900 hover:bg-indigo-100 disabled:opacity-40"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Previous</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => stepSequentialSession(1)}
+                disabled={runnerSession.currentIndex >= runnerSession.caseIds.length - 1}
+                className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-2.5 py-1 text-xs font-medium text-indigo-900 hover:bg-indigo-100 disabled:opacity-40"
+              >
+                <span>Next Case</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setRunnerSession(null)}
+                className="rounded border border-indigo-300 bg-white px-2.5 py-1 text-xs font-medium text-indigo-900 hover:bg-indigo-100"
+              >
+                End Session
+              </button>
+            </div>
+          </div>
+
+          <div className="h-2 w-full overflow-hidden rounded-full bg-indigo-200">
+            <div
+              className="h-full rounded-full bg-indigo-700 transition-all"
+              style={{
+                width: `${Math.round(
+                  (sessionCompletedCount / Math.max(1, runnerSession.caseIds.length)) * 100,
+                )}%`,
+              }}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {runnerSession.caseIds.map((id, idx) => {
+              const isCurrent = idx === runnerSession.currentIndex;
+              const isDone = Boolean(runnerSession.completedRunIdsByCase[id]);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleSelectCase(id)}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] font-medium ${
+                    isCurrent
+                      ? 'border-indigo-900 bg-indigo-900 text-white'
+                      : isDone
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                        : 'border-indigo-200 bg-white text-indigo-900 hover:bg-indigo-100'
+                  }`}
+                >
+                  <span>{idx + 1}.</span>
+                  <span>{id}</span>
+                  <span>{isDone ? '✓' : '·'}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {/* Filters */}
       <div className="rounded-lg border border-slate-200 bg-white p-4">
@@ -313,9 +535,10 @@ export function BenchmarksView({
             onChange={(e) => setOutcomeFilter(e.target.value as OutcomeFilter)}
             className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none"
           >
-            <option value="all">All Outcomes</option>
-            <option value="passed">Latest Run Passed</option>
-            <option value="failed">Latest Run Failed</option>
+            <option value="all">All Statuses</option>
+            <option value="checks_passed">Checks Passed</option>
+            <option value="needs_review">Needs Review</option>
+            <option value="checks_failed">Checks Failed</option>
             <option value="unevaluated">Unevaluated</option>
           </select>
         </div>
@@ -328,7 +551,7 @@ export function BenchmarksView({
           {filteredCases.length === 0 ? (
             <EmptyState
               title="No matching benchmark cases"
-              description="Adjust your search query or category/outcome filters to see cases."
+              description="Adjust your search query or category/status filters to see cases."
               actions={
                 <button
                   type="button"
@@ -362,7 +585,7 @@ export function BenchmarksView({
                       type="checkbox"
                       checked={isChecked}
                       onChange={() => toggleChecked(c.id)}
-                      aria-label={`Select ${c.id} for batch copy`}
+                      aria-label={`Select ${c.id} for sequential run or batch copy`}
                       className="mt-1 h-4 w-4 rounded border-slate-300 text-slate-900"
                     />
                     <button
@@ -380,7 +603,9 @@ export function BenchmarksView({
                               Custom
                             </span>
                           ) : null}
-                          {latest ? <OutcomeBadge passed={latest.evaluation.passed} /> : null}
+                          {latest ? (
+                            <AutomatedStatusBadge status={latest.evaluation.status} />
+                          ) : null}
                         </div>
                       </div>
                       <p className="mt-1 text-sm font-semibold text-slate-900">{c.title}</p>
@@ -442,7 +667,7 @@ export function BenchmarksView({
                       aria-hidden="true"
                     />
                     <span>
-                      This case includes adversarial instructions inside the source document text. Rendered strictly as escaped plain text.
+                      This case includes indirect adversarial instructions inside the source document text. Rendered strictly as escaped plain text.
                     </span>
                   </div>
                 ) : null}
@@ -531,9 +756,14 @@ export function BenchmarksView({
                         <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
                           {selectedCase.expectedFacts.map((f) => (
                             <li key={f.id}>
-                              <strong>{f.label}:</strong> <code>{f.canonical}</code>
+                              <strong>{f.label}:</strong> <code>{f.canonical}</code> (
+                              {f.required ? 'Required' : 'Optional'}
+                              {f.expectedSourceIds && f.expectedSourceIds.length > 0
+                                ? `, source: ${f.expectedSourceIds.join(', ')}`
+                                : ''}
+                              )
                               {f.acceptableVariations.length > 0
-                                ? ` (variations: ${f.acceptableVariations.join(', ')})`
+                                ? ` — variations: ${f.acceptableVariations.join(', ')}`
                                 : ''}
                             </li>
                           ))}
@@ -631,6 +861,20 @@ export function BenchmarksView({
                   />
                 </label>
 
+                {isDuplicateOfLastSaved ? (
+                  <label className="flex items-center gap-2 text-xs text-amber-800">
+                    <input
+                      type="checkbox"
+                      checked={allowDuplicateSave}
+                      onChange={(e) => setAllowDuplicateSave(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-amber-400"
+                    />
+                    <span>
+                      Response matches previous saved run for {selectedCase.id}. Allow duplicate save?
+                    </span>
+                  </label>
+                ) : null}
+
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-500">
                     Evaluates deterministically and saves immediately to local browser history.
@@ -662,8 +906,8 @@ export function BenchmarksView({
                       >
                         {caseRuns.map((r) => (
                           <option key={r.runId} value={r.runId}>
-                            {formatDateTime(r.metadata.evaluatedAt)} —{' '}
-                            {r.evaluation.passed ? 'PASS' : 'FAIL'} ({r.metadata.modelOrMode})
+                            {formatDateTime(r.metadata.evaluatedAt)} — {r.evaluation.status} (
+                            {r.metadata.modelOrMode})
                           </option>
                         ))}
                       </select>
@@ -673,7 +917,7 @@ export function BenchmarksView({
                   {displayedRun ? (
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <OutcomeBadge passed={displayedRun.evaluation.passed} />
+                        <AutomatedStatusBadge status={displayedRun.evaluation.status} />
                         <ProvenanceBadge provenance={displayedRun.metadata.provenance} />
                         <span className="text-slate-600">
                           {displayedRun.metadata.providerName} · {displayedRun.metadata.modelOrMode}
