@@ -21,7 +21,7 @@ const POST_NEGATION_PATTERN =
   /^\s*(?:(?:[a-z0-9%$-]+\s+){0,3})?(?:is\s+not|are\s+not|was\s+not|were\s+not|does\s+not|do\s+not|will\s+not|cannot|can't|isn't|aren't|doesn't|don't|didn't|won't)\b/i;
 
 const CLAUSE_SPLIT_REGEX =
-  /[,;:]|\b(?:after|before|until|unless|except|beyond|because|since|making|leaving|yielding|resulting in|so that|therefore|thus|however|whereas|while|although|though|but)\b/i;
+  /[,;:]|\b(?:after|before|until|unless|except|beyond|because|since|making|leaving|yielding|resulting in|so that|therefore|thus|however|whereas|while|although|though|but|versus|vs\.?)\b/i;
 
 const SENTENCE_REVERSAL_PATTERN =
   /\b(?:it is (?:completely |strictly )?false|not the case|never true|actually no|wait no|contrary to|does not offer|never offers|incorrect to say)\b/i;

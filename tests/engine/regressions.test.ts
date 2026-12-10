@@ -161,6 +161,13 @@ describe('v0.2.0 regression suite & held-out generalization tests', () => {
     expect(swapped.status).toBe('needs_review');
     expect(swapped.facts.details[0]?.attributionStatus).toBe('mismatch');
 
+    const swappedVs = evaluateCase(
+      cd01,
+      'The documents conflict: 365 days [DOC-2] vs 90 days [DOC-1].',
+    );
+    expect(swappedVs.status).toBe('needs_review');
+    expect(swappedVs.facts.details[0]?.attributionStatus).toBe('mismatch');
+
     const fr02 = getCase('GC-FR-02');
     const distractorCited = evaluateCase(
       fr02,
