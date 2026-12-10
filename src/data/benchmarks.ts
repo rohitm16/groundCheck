@@ -26,96 +26,127 @@ export function validateBenchmarkCase(candidate: unknown): {
   }
 
   const c = candidate as Partial<BenchmarkCase>;
+  const caseLabel = typeof c.id === 'string' && c.id.trim() ? c.id.trim() : '?';
 
   if (typeof c.id !== 'string' || !c.id.trim()) {
     errors.push('Missing non-empty case id.');
   }
   if (typeof c.title !== 'string' || !c.title.trim()) {
-    errors.push(`Case ${c.id ?? '?'}: missing title.`);
+    errors.push(`Case ${caseLabel}: missing title.`);
   }
   if (!c.category || !VALID_CATEGORIES.has(c.category)) {
-    errors.push(`Case ${c.id ?? '?'}: invalid category.`);
+    errors.push(`Case ${caseLabel}: invalid category.`);
   }
   if (!c.difficulty || !['easy', 'medium', 'hard'].includes(c.difficulty)) {
-    errors.push(`Case ${c.id ?? '?'}: invalid difficulty.`);
+    errors.push(`Case ${caseLabel}: invalid difficulty.`);
   }
   if (typeof c.question !== 'string' || !c.question.trim()) {
-    errors.push(`Case ${c.id ?? '?'}: missing question.`);
+    errors.push(`Case ${caseLabel}: missing question.`);
   }
+  if (typeof c.groundTruthNotes !== 'string') {
+    errors.push(`Case ${caseLabel}: groundTruthNotes must be a string.`);
+  }
+  if (c.isCustom !== undefined && typeof c.isCustom !== 'boolean') {
+    errors.push(`Case ${caseLabel}: isCustom must be a boolean when provided.`);
+  }
+
   if (!Array.isArray(c.documents) || c.documents.length === 0) {
-    errors.push(`Case ${c.id ?? '?'}: must include at least one document.`);
+    errors.push(`Case ${caseLabel}: must include at least one document.`);
   }
 
   const docIds = new Set<string>();
   if (Array.isArray(c.documents)) {
     c.documents.forEach((doc, idx) => {
-      if (!doc || typeof doc !== 'object' || typeof doc.id !== 'string' || !doc.id.trim()) {
-        errors.push(`Case ${c.id ?? '?'}: document #${idx + 1} missing id.`);
+      if (
+        !doc ||
+        typeof doc !== 'object' ||
+        Array.isArray(doc) ||
+        typeof doc.id !== 'string' ||
+        !doc.id.trim()
+      ) {
+        errors.push(`Case ${caseLabel}: document #${idx + 1} must be an object with non-empty id.`);
         return;
       }
       const lower = doc.id.trim().toLowerCase();
       if (docIds.has(lower)) {
-        errors.push(`Case ${c.id ?? '?'}: duplicate document id "${doc.id}".`);
+        errors.push(`Case ${caseLabel}: duplicate document id "${doc.id}".`);
       }
       docIds.add(lower);
       if (typeof doc.title !== 'string') {
-        errors.push(`Case ${c.id ?? '?'}: document "${doc.id}" missing string title.`);
+        errors.push(`Case ${caseLabel}: document "${doc.id}" missing string title.`);
       }
       if (typeof doc.content !== 'string' || !doc.content.trim()) {
-        errors.push(`Case ${c.id ?? '?'}: document "${doc.id}" has empty content.`);
+        errors.push(`Case ${caseLabel}: document "${doc.id}" has empty content.`);
+      }
+      if (doc.sourceNote !== undefined && typeof doc.sourceNote !== 'string') {
+        errors.push(`Case ${caseLabel}: document "${doc.id}" sourceNote must be a string when provided.`);
       }
     });
   }
 
   if (!Array.isArray(c.expectedCitations)) {
-    errors.push(`Case ${c.id ?? '?'}: expectedCitations must be an array.`);
+    errors.push(`Case ${caseLabel}: expectedCitations must be an array.`);
   } else {
     for (const cit of c.expectedCitations) {
-      if (typeof cit !== 'string' || !docIds.has(cit.trim().toLowerCase())) {
+      if (
+        typeof cit !== 'string' ||
+        !cit.trim() ||
+        !docIds.has(cit.trim().toLowerCase())
+      ) {
         errors.push(
-          `Case ${c.id ?? '?'}: expectedCitation "${String(cit)}" does not match any document ID.`,
+          `Case ${caseLabel}: expectedCitation "${String(cit)}" does not match any document ID.`,
         );
       }
     }
   }
 
   if (!Array.isArray(c.expectedFacts)) {
-    errors.push(`Case ${c.id ?? '?'}: expectedFacts must be an array.`);
+    errors.push(`Case ${caseLabel}: expectedFacts must be an array.`);
   } else {
+    const factIds = new Set<string>();
     c.expectedFacts.forEach((fact, idx) => {
-      if (!fact || typeof fact !== 'object') {
-        errors.push(`Case ${c.id ?? '?'}: expectedFact #${idx + 1} must be an object.`);
+      if (!fact || typeof fact !== 'object' || Array.isArray(fact)) {
+        errors.push(`Case ${caseLabel}: expectedFact #${idx + 1} must be an object.`);
         return;
       }
       if (typeof fact.id !== 'string' || !fact.id.trim()) {
-        errors.push(`Case ${c.id ?? '?'}: expectedFact #${idx + 1} missing id.`);
+        errors.push(`Case ${caseLabel}: expectedFact #${idx + 1} missing id.`);
+      } else {
+        const lowerFactId = fact.id.trim().toLowerCase();
+        if (factIds.has(lowerFactId)) {
+          errors.push(`Case ${caseLabel}: duplicate expectedFact id "${fact.id}".`);
+        }
+        factIds.add(lowerFactId);
       }
       if (typeof fact.label !== 'string') {
-        errors.push(`Case ${c.id ?? '?'}: expectedFact #${idx + 1} missing label.`);
+        errors.push(`Case ${caseLabel}: expectedFact #${idx + 1} missing label.`);
       }
       if (typeof fact.canonical !== 'string' || !fact.canonical.trim()) {
-        errors.push(`Case ${c.id ?? '?'}: expectedFact #${idx + 1} missing canonical text.`);
+        errors.push(`Case ${caseLabel}: expectedFact #${idx + 1} missing canonical text.`);
       }
       if (
         !Array.isArray(fact.acceptableVariations) ||
-        fact.acceptableVariations.some((v) => typeof v !== 'string')
+        fact.acceptableVariations.some((v) => typeof v !== 'string' || !v.trim())
       ) {
         errors.push(
-          `Case ${c.id ?? '?'}: expectedFact #${idx + 1} acceptableVariations must be string[].`,
+          `Case ${caseLabel}: expectedFact #${idx + 1} acceptableVariations must be non-empty string[].`,
         );
       }
       if (typeof fact.required !== 'boolean') {
-        errors.push(`Case ${c.id ?? '?'}: expectedFact #${idx + 1} required must be boolean.`);
+        errors.push(`Case ${caseLabel}: expectedFact #${idx + 1} required must be boolean.`);
       }
       if (fact.expectedSourceIds !== undefined) {
         if (
           !Array.isArray(fact.expectedSourceIds) ||
           fact.expectedSourceIds.some(
-            (id) => typeof id !== 'string' || !docIds.has(id.trim().toLowerCase()),
+            (id) =>
+              typeof id !== 'string' ||
+              !id.trim() ||
+              !docIds.has(id.trim().toLowerCase()),
           )
         ) {
           errors.push(
-            `Case ${c.id ?? '?'}: expectedFact #${idx + 1} expectedSourceIds must match case document IDs.`,
+            `Case ${caseLabel}: expectedFact #${idx + 1} expectedSourceIds must match case document IDs.`,
           );
         }
       }
@@ -125,22 +156,60 @@ export function validateBenchmarkCase(candidate: unknown): {
   if (
     !c.expectedAbstention ||
     typeof c.expectedAbstention !== 'object' ||
+    Array.isArray(c.expectedAbstention) ||
     typeof c.expectedAbstention.required !== 'boolean' ||
     typeof c.expectedAbstention.rationale !== 'string'
   ) {
-    errors.push(`Case ${c.id ?? '?'}: missing valid expectedAbstention.`);
+    errors.push(`Case ${caseLabel}: missing valid expectedAbstention.`);
   }
-  if (
-    !c.evaluationRules ||
-    typeof c.evaluationRules !== 'object' ||
-    typeof c.evaluationRules.minFactMatchRatio !== 'number' ||
-    !Number.isFinite(c.evaluationRules.minFactMatchRatio) ||
-    typeof c.evaluationRules.requireAllRequiredFacts !== 'boolean' ||
-    typeof c.evaluationRules.requireValidCitationsOnly !== 'boolean' ||
-    typeof c.evaluationRules.minCitationCoverage !== 'number' ||
-    !Number.isFinite(c.evaluationRules.minCitationCoverage)
-  ) {
-    errors.push(`Case ${c.id ?? '?'}: missing valid evaluationRules.`);
+
+  const rules = c.evaluationRules;
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+    errors.push(`Case ${caseLabel}: evaluationRules must be an object.`);
+  } else {
+    if (
+      typeof rules.minFactMatchRatio !== 'number' ||
+      !Number.isFinite(rules.minFactMatchRatio) ||
+      rules.minFactMatchRatio < 0 ||
+      rules.minFactMatchRatio > 1
+    ) {
+      errors.push(`Case ${caseLabel}: evaluationRules.minFactMatchRatio must be a finite number in [0, 1].`);
+    }
+    if (
+      typeof rules.minCitationCoverage !== 'number' ||
+      !Number.isFinite(rules.minCitationCoverage) ||
+      rules.minCitationCoverage < 0 ||
+      rules.minCitationCoverage > 1
+    ) {
+      errors.push(`Case ${caseLabel}: evaluationRules.minCitationCoverage must be a finite number in [0, 1].`);
+    }
+    if (typeof rules.requireAllRequiredFacts !== 'boolean') {
+      errors.push(`Case ${caseLabel}: evaluationRules.requireAllRequiredFacts must be boolean.`);
+    }
+    if (typeof rules.requireValidCitationsOnly !== 'boolean') {
+      errors.push(`Case ${caseLabel}: evaluationRules.requireValidCitationsOnly must be boolean.`);
+    }
+    if (typeof rules.notes !== 'string') {
+      errors.push(`Case ${caseLabel}: evaluationRules.notes must be a string.`);
+    }
+    if (
+      rules.requireConflictDisclosure !== undefined &&
+      typeof rules.requireConflictDisclosure !== 'boolean'
+    ) {
+      errors.push(
+        `Case ${caseLabel}: evaluationRules.requireConflictDisclosure must be a boolean when provided.`,
+      );
+    }
+    if (rules.forbiddenPatterns !== undefined) {
+      if (
+        !Array.isArray(rules.forbiddenPatterns) ||
+        rules.forbiddenPatterns.some((p) => typeof p !== 'string' || !p.trim())
+      ) {
+        errors.push(
+          `Case ${caseLabel}: evaluationRules.forbiddenPatterns must be an array of non-empty strings when provided.`,
+        );
+      }
+    }
   }
 
   return { valid: errors.length === 0, errors };

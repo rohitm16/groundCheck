@@ -21,9 +21,10 @@ export function normalizeText(input: string): string {
 }
 
 /**
- * Strips thousands commas, normalizes spacing around % and $, and collapses exact
- * trailing ".00" on dollar currency values ($48,000.00 -> $48000) while preserving
- * non-zero decimals ($48,000.50) and non-currency decimals (99.95%, .25%).
+ * Strips thousands commas, normalizes spacing around % and $, folds exact trailing
+ * ".00" on dollar currency values ($48,000.00 -> $48000), and collapses spaced unary
+ * negative signs ("- 25%" -> "-25%", "− 25%" -> "-25%") unless preceded by a numeric/unit
+ * range start ("2°c - 8°c", "10% - 25%").
  */
 export function normalizeNumericTokens(normalized: string): string {
   if (!normalized) {
@@ -34,6 +35,13 @@ export function normalizeNumericTokens(normalized: string): string {
     .replace(/(?<=\d),(?=\d{3}\b)/g, '')
     .replace(/(?<=\d)\s+%/g, '%')
     .replace(/\$\s+(?=\d)/g, '$')
+    .replace(/\u2212\s*(?=\$?\d)/g, '-')
+    .replace(/(\S*)([ \t]*)-\s+(?=\$?\d)/g, (full, prevToken: string, ws: string) => {
+      if (/\d(?:°[cf]?|%)?$/i.test(prevToken)) {
+        return full;
+      }
+      return `${prevToken}${ws}-`;
+    })
     .replace(/(\$\d+)\.00(?![0-9])/g, '$1')
     .replace(/\b(\d+)\.00(?=\s*(?:dollars?|usd)\b)/g, '$1')
     .replace(/\s+/g, ' ')
@@ -83,7 +91,7 @@ export function findBoundedMatches(haystack: string, needle: string): TextMatchS
 
   let prefixBoundary = '';
   if (/[0-9]/.test(firstChar)) {
-    prefixBoundary = '(?<![a-z0-9.\\-\\u2212])';
+    prefixBoundary = '(?<![a-z0-9.\\-\\u2212$€£¥₹])';
   } else if (/[a-z]/i.test(firstChar)) {
     prefixBoundary = '(?<![a-z0-9])';
   } else if (firstChar === '$') {
@@ -98,10 +106,21 @@ export function findBoundedMatches(haystack: string, needle: string): TextMatchS
   }
 
   const pattern = new RegExp(`${prefixBoundary}${escapeRegex(needle)}${suffixBoundary}`, 'g');
+  const isNumericOrCurrencyStart = /[0-9$]/.test(firstChar);
   const matches: TextMatchSpan[] = [];
 
   for (const match of haystack.matchAll(pattern)) {
     if (typeof match.index === 'number') {
+      if (isNumericOrCurrencyStart) {
+        const before = haystack.slice(0, match.index);
+        const spacedSignMatch = before.match(/(?:\S+\s+)?[-\u2212]\s+$/);
+        if (spacedSignMatch) {
+          const precedingToken = before.replace(/[-\u2212]\s+$/, '').trimEnd().split(/\s+/).pop() ?? '';
+          if (!/\d(?:°[cf]?|%)?$/i.test(precedingToken)) {
+            continue;
+          }
+        }
+      }
       matches.push({
         index: match.index,
         length: match[0].length,

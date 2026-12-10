@@ -1,6 +1,6 @@
 {
   "name": "groundcheck",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Lightweight, deterministic LLM context-grounding evaluation playground focused initially on Grok.",

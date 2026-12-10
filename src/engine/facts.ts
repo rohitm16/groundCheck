@@ -146,12 +146,10 @@ function checkSentenceAttribution(
   const expectedLower = new Set(expectedSourceIds.map((id) => id.trim().toLowerCase()));
 
   const segmentMatchesFact = (segment: string): boolean => {
-    const normSeg = normalizeText(segment);
-    const numSeg = normalizeNumericTokens(normSeg);
+    const numSeg = normalizeNumericTokens(normalizeText(segment));
     const hyphenSeg = foldHyphens(numSeg);
     return factVariants.some(
       (v) =>
-        findBoundedMatches(normSeg, v.normalized).length > 0 ||
         findBoundedMatches(numSeg, v.numericNormalized).length > 0 ||
         findBoundedMatches(hyphenSeg, v.hyphenFolded).length > 0,
     );
@@ -207,7 +205,6 @@ export function evaluateExpectedFacts(
       for (const variant of variants) {
         const allowNegation = variantContainsNegation(variant.normalized);
         const searchPairs: Array<{ haystack: string; needle: string }> = [
-          { haystack: normResponse, needle: variant.normalized },
           { haystack: numResponse, needle: variant.numericNormalized },
           { haystack: hyphenResponse, needle: variant.hyphenFolded },
         ];

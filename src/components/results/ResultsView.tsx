@@ -421,12 +421,15 @@ export function ResultsView({
             </div>
 
             <div className="rounded-lg border border-slate-200 bg-white p-4">
-              <p className="text-xs font-medium text-slate-500">Human-Verified Pass Rate</p>
+              <p className="text-xs font-medium text-slate-500">
+                Human-Verified Pass Rate (Conclusive)
+              </p>
               <p className="mt-1 text-2xl font-bold text-slate-900">
                 {formatPercent(metrics.humanVerifiedPassRate)}
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                {metrics.manualReviewCounts.verified_pass}/{metrics.reviewedCount} reviewed ·{' '}
+                {metrics.manualReviewCounts.verified_pass}/{metrics.conclusiveReviewedCount}{' '}
+                conclusive ({metrics.manualReviewCounts.verified_fail} fail) ·{' '}
                 {metrics.manualReviewCounts.inconclusive} inconclusive ·{' '}
                 {metrics.manualReviewCounts.unreviewed} unreviewed
               </p>
@@ -438,7 +441,8 @@ export function ResultsView({
                 {formatPercent(metrics.manualReviewCoverage)}
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                {metrics.reviewedCount}/{metrics.totalRuns} runs reviewed by a human
+                {metrics.reviewedCount}/{metrics.totalRuns} reviewed ({metrics.conclusiveReviewedCount}{' '}
+                conclusive, {metrics.manualReviewCounts.inconclusive} inconclusive)
               </p>
             </div>
 
@@ -500,7 +504,7 @@ export function ResultsView({
                     <th className="py-2 px-3">Runs</th>
                     <th className="py-2 px-3">Auto Pass Rate</th>
                     <th className="py-2 px-3">Needs Review</th>
-                    <th className="py-2 px-3">Human Verified</th>
+                    <th className="py-2 px-3">Human Verified (Conclusive)</th>
                     <th className="py-2 px-3">Fact Match</th>
                     <th className="py-2 px-3">Citation Validity</th>
                     <th className="py-2 pl-3">Abstention Acc.</th>
@@ -536,11 +540,20 @@ export function ResultsView({
                           {stats.needsReviewRuns}
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">
-                          {stats.reviewedRuns === 0
-                            ? `0/0 (N/A)`
-                            : `${stats.verifiedPassedRuns}/${stats.reviewedRuns} (${formatPercent(
-                                stats.verifiedPassedRuns / stats.reviewedRuns,
-                              )})`}
+                          <div>
+                            {stats.conclusiveReviewedRuns === 0
+                              ? 'N/A (0/0 conclusive)'
+                              : `${stats.verifiedPassedRuns}/${stats.conclusiveReviewedRuns} (${formatPercent(
+                                  stats.humanVerifiedPassRate,
+                                )})`}
+                          </div>
+                          {stats.totalRuns > 0 ? (
+                            <div className="text-[11px] text-slate-500">
+                              {stats.inconclusiveRuns} inconclusive ·{' '}
+                              {stats.totalRuns - stats.reviewedRuns} unreviewed ·{' '}
+                              {stats.reviewedRuns}/{stats.totalRuns} covered
+                            </div>
+                          ) : null}
                         </td>
                         <td className="py-2.5 px-3 text-slate-700">
                           {formatPercent(stats.avgFactMatchRate)}

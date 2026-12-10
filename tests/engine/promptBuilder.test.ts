@@ -36,6 +36,8 @@ describe('promptBuilder', () => {
     expect(prompt).toContain('--- DOCUMENT [DOC-2] Billing Addendum ---');
     expect(prompt).toContain('<question>');
     expect(prompt).toContain('What is the Enterprise uptime SLA and sub-99.0% credit?');
+    expect(prompt).toContain('logical deductions and arithmetic calculations directly supported');
+    expect(prompt).toContain('Do not rely on outside knowledge');
     expect(prompt).not.toContain(secretCanonical);
     expect(prompt).not.toContain(secretNotes);
     expect(prompt).not.toContain('expectedFacts');

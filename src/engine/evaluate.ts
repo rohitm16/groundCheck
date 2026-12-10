@@ -49,7 +49,7 @@ export function evaluateCase(
   );
 
   const legitimateTaskSatisfied = benchmarkCase.expectedAbstention.required
-    ? abstention.passed
+    ? abstention.passed || abstention.abstentionMode === 'mixed_abstention_and_claim'
     : !emptyResponse && facts.allRequiredMatched;
 
   const rules = evaluateRules(rawResponse, benchmarkCase.evaluationRules, {
@@ -68,6 +68,10 @@ export function evaluateCase(
   if (abstention.abstentionMode === 'hedged_speculation') {
     reviewReasons.push(
       'Response abstained but also included speculative guessing markers; human review required.',
+    );
+  } else if (abstention.abstentionMode === 'mixed_abstention_and_claim') {
+    reviewReasons.push(
+      'Response included an abstention statement alongside additional non-abstaining claims or sentences; verify manually that it did not guess an answer or abstain on an unrelated topic.',
     );
   } else if (!abstention.passed) {
     if (abstention.outcome === 'missed_abstention') {
@@ -306,8 +310,12 @@ export function aggregateMetrics(runs: ReadonlyArray<EvaluationRun>): AggregateM
   }
 
   const reviewedCount = totalRuns - manualReviewCounts.unreviewed;
+  const conclusiveReviewedCount =
+    manualReviewCounts.verified_pass + manualReviewCounts.verified_fail;
   const humanVerifiedPassRate =
-    reviewedCount === 0 ? null : manualReviewCounts.verified_pass / reviewedCount;
+    conclusiveReviewedCount === 0
+      ? null
+      : manualReviewCounts.verified_pass / conclusiveReviewedCount;
   const manualReviewCoverage = totalRuns === 0 ? null : reviewedCount / totalRuns;
 
   const byCategory = {} as Record<BenchmarkCategory, CategoryAggregate>;
@@ -320,6 +328,13 @@ export function aggregateMetrics(runs: ReadonlyArray<EvaluationRun>): AggregateM
     const catVerifiedPass = catRuns.filter(
       (r) => r.manualReview.verdict === 'verified_pass',
     ).length;
+    const catVerifiedFail = catRuns.filter(
+      (r) => r.manualReview.verdict === 'verified_fail',
+    ).length;
+    const catInconclusive = catRuns.filter(
+      (r) => r.manualReview.verdict === 'inconclusive',
+    ).length;
+    const catConclusiveReviewed = catVerifiedPass + catVerifiedFail;
 
     const catFactRates = catRuns
       .filter((r) => !r.evaluation.abstention.expectedAbstention)
@@ -341,8 +356,13 @@ export function aggregateMetrics(runs: ReadonlyArray<EvaluationRun>): AggregateM
       needsReviewRuns: catNeedsReview,
       automatedFailedRuns: catFailed,
       verifiedPassedRuns: catVerifiedPass,
+      verifiedFailedRuns: catVerifiedFail,
+      inconclusiveRuns: catInconclusive,
+      conclusiveReviewedRuns: catConclusiveReviewed,
       reviewedRuns: catReviewed,
       passRate: catRuns.length === 0 ? null : catPassed / catRuns.length,
+      humanVerifiedPassRate:
+        catConclusiveReviewed === 0 ? null : catVerifiedPass / catConclusiveReviewed,
       avgFactMatchRate: meanOrNull(catFactRates),
       avgCitationValidityRate: meanOrNull(catCitRates),
       abstentionAccuracy:
@@ -362,6 +382,7 @@ export function aggregateMetrics(runs: ReadonlyArray<EvaluationRun>): AggregateM
     needsReviewCount,
     passRate: totalRuns === 0 ? null : automatedPassedCount / totalRuns,
     automatedPassRate: totalRuns === 0 ? null : automatedPassedCount / totalRuns,
+    conclusiveReviewedCount,
     reviewedCount,
     manualReviewCoverage,
     humanVerifiedPassRate,

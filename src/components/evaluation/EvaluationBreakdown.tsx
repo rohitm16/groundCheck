@@ -15,6 +15,8 @@ const ABSTENTION_MODE_LABELS: Record<
   string
 > = {
   full_abstention: 'Full Abstention (insufficient source evidence)',
+  mixed_abstention_and_claim:
+    'Mixed Abstention & Additional Claim (Needs Review)',
   hedged_speculation: 'Hedged Speculation (abstained + guessed — Needs Review)',
   answered_with_caveat: 'Answered All Required Facts + Secondary Caveat',
   over_refusal: 'Over-Refusal (abstained despite answerable sources)',
@@ -238,7 +240,8 @@ export function EvaluationBreakdown({
               <dt className="text-slate-600">Abstention Mode</dt>
               <dd
                 className={`text-right font-medium ${
-                  evaluation.abstention.abstentionMode === 'hedged_speculation'
+                  evaluation.abstention.abstentionMode === 'hedged_speculation' ||
+                  evaluation.abstention.abstentionMode === 'mixed_abstention_and_claim'
                     ? 'text-amber-800'
                     : evaluation.abstention.passed
                       ? 'text-emerald-800'

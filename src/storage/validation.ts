@@ -36,6 +36,15 @@ const VALID_ABSTENTION_OUTCOMES = new Set([
   'correct_answer',
   'over_refusal',
 ]);
+const VALID_ABSTENTION_MODES = new Set([
+  'full_abstention',
+  'mixed_abstention_and_claim',
+  'hedged_speculation',
+  'answered_with_caveat',
+  'over_refusal',
+  'missed_abstention',
+  'direct_answer',
+]);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -272,7 +281,8 @@ function validateEvaluationObject(
       matchedIndicators: rawAbstention.matchedIndicators as string[],
       outcome: rawAbstention.outcome as CaseEvaluationResult['abstention']['outcome'],
       abstentionMode:
-        typeof rawAbstention.abstentionMode === 'string'
+        typeof rawAbstention.abstentionMode === 'string' &&
+        VALID_ABSTENTION_MODES.has(rawAbstention.abstentionMode)
           ? (rawAbstention.abstentionMode as CaseEvaluationResult['abstention']['abstentionMode'])
           : rawAbstention.outcome === 'correct_abstention'
             ? 'full_abstention'

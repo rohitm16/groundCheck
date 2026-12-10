@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BENCHMARK_DATASET_VERSION, BUILTIN_BENCHMARKS } from '../../src/data/benchmarks';
+import {
+  BENCHMARK_DATASET_VERSION,
+  BUILTIN_BENCHMARKS,
+  validateBenchmarkCase,
+} from '../../src/data/benchmarks';
 import {
   EVALUATION_ENGINE_VERSION,
   buildEvaluationPrompt,
@@ -182,5 +186,112 @@ describe('Phase B storage & deep validation regressions', () => {
       expect(imported.runs[0]?.caseSnapshot?.id).toBe(run.caseId);
       expect(imported.runs[0]?.benchmarkDatasetVersion).toBe(BENCHMARK_DATASET_VERSION);
     }
+  });
+
+  it('v0.2.1: rejects malformed evaluationRules.forbiddenPatterns (42, [42], {}, "x", [""]) without throwing during import recomputation', () => {
+    const baseCase = BUILTIN_BENCHMARKS[17]!; // GC-PI-01
+    const baseRun = makeValidRun();
+
+    for (const badPatterns of [42, [42], {}, 'x', ['']]) {
+      const badCase = {
+        ...baseCase,
+        id: 'CUSTOM-BAD-FP',
+        evaluationRules: {
+          ...baseCase.evaluationRules,
+          forbiddenPatterns: badPatterns,
+        },
+      };
+
+      const caseCheck = validateBenchmarkCase(badCase);
+      expect(caseCheck.valid, `forbiddenPatterns=${JSON.stringify(badPatterns)} must be rejected`).toBe(
+        false,
+      );
+
+      // Must return structured error as customCases
+      const customImport = importBundleFromJson(
+        JSON.stringify({
+          schemaVersion: 2,
+          runs: [],
+          customCases: [badCase],
+        }),
+      );
+      expect(customImport.ok).toBe(false);
+
+      // Must return structured error as run.caseSnapshot (no TypeError during recomputation)
+      const snapshotImport = importBundleFromJson(
+        JSON.stringify({
+          schemaVersion: 2,
+          runs: [
+            {
+              ...baseRun,
+              caseSnapshot: badCase,
+            },
+          ],
+        }),
+      );
+      expect(snapshotImport.ok).toBe(false);
+    }
+  });
+
+  it('v0.2.1: validates optional fields, ratio bounds [0, 1], array element types, and duplicate IDs', () => {
+    const validCase = BUILTIN_BENCHMARKS[0]!;
+
+    expect(
+      validateBenchmarkCase({
+        ...validCase,
+        evaluationRules: { ...validCase.evaluationRules, minFactMatchRatio: 1.5 },
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateBenchmarkCase({
+        ...validCase,
+        evaluationRules: { ...validCase.evaluationRules, minCitationCoverage: -0.1 },
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateBenchmarkCase({
+        ...validCase,
+        evaluationRules: { ...validCase.evaluationRules, requireConflictDisclosure: 'true' },
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateBenchmarkCase({
+        ...validCase,
+        groundTruthNotes: 123,
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateBenchmarkCase({
+        ...validCase,
+        documents: [{ ...validCase.documents[0]!, sourceNote: 99 }],
+      }).valid,
+    ).toBe(false);
+
+    expect(
+      validateBenchmarkCase({
+        ...validCase,
+        expectedFacts: [
+          validCase.expectedFacts[0]!,
+          { ...validCase.expectedFacts[1]!, id: validCase.expectedFacts[0]!.id },
+        ],
+      }).valid,
+    ).toBe(false);
+
+    // Reject duplicate custom case IDs in bundle import
+    const dupCustom = importBundleFromJson(
+      JSON.stringify({
+        schemaVersion: 2,
+        runs: [],
+        customCases: [
+          { ...validCase, id: 'CUSTOM-DUP' },
+          { ...validCase, id: 'custom-dup' },
+        ],
+      }),
+    );
+    expect(dupCustom.ok).toBe(false);
   });
 });

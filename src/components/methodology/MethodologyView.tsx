@@ -66,13 +66,16 @@ export function MethodologyView() {
         </div>
         <ul className="list-disc space-y-2 pl-5 pt-1 text-sm text-slate-700">
           <li>
-            <strong>Numerical &amp; Currency Matching:</strong> Strict prefix/suffix boundaries prevent <code>.25%</code>, <code>-25%</code>, <code>125%</code>, or <code>25.5%</code> from matching <code>25%</code>, while folding exact <code>.00</code> currency decimals (<code>$48,000</code> ↔ <code>$48,000.00</code>).
+            <strong>Numerical &amp; Currency Matching:</strong> Strict prefix/suffix boundaries prevent <code>.25%</code>, <code>-25%</code>, <code>- 25%</code>, <code>125%</code>, or <code>25.5%</code> from matching <code>25%</code>, preserve currency symbols (e.g. <code>$48,000</code> ≠ <code>€48000</code>), and fold exact <code>.00</code> currency decimals (<code>$48,000</code> ↔ <code>$48,000.00</code>).
           </li>
           <li>
             <strong>Clause-Scoped Negation &amp; Attribution:</strong> Checks pre- and post-fact negation within local clauses so unrelated negative clauses do not fail valid facts, and compares sentence-level citation proximity against <code>expectedSourceIds</code> where defined.
           </li>
           <li>
-            <strong>Abstention &amp; Speculation Modes:</strong> Distinguishes full abstention, answered-with-caveat, hedged speculation (flagged <em>Needs Review</em>), and true over-refusal.
+            <strong>Abstention &amp; Speculation Modes:</strong> Distinguishes full abstention, mixed abstention + substantive claims (flagged <em>Needs Review</em>), answered-with-caveat, hedged speculation (flagged <em>Needs Review</em>), and true over-refusal.
+          </li>
+          <li>
+            <strong>Metric Separation:</strong> Human-Verified Pass Rate is calculated strictly over conclusive verdicts: <code>verified_pass / (verified_pass + verified_fail)</code> (displayed as <code>N/A</code> when zero conclusive verdicts exist), while <code>inconclusive</code>, <code>unreviewed</code>, and total Manual Review Coverage remain tracked separately.
           </li>
         </ul>
       </section>

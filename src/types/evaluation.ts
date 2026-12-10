@@ -58,6 +58,7 @@ export type AbstentionOutcome =
 
 export type AbstentionMode =
   | 'full_abstention'
+  | 'mixed_abstention_and_claim'
   | 'hedged_speculation'
   | 'answered_with_caveat'
   | 'over_refusal'
@@ -144,8 +145,12 @@ export interface CategoryAggregate {
   needsReviewRuns: number;
   automatedFailedRuns: number;
   verifiedPassedRuns: number;
+  verifiedFailedRuns: number;
+  inconclusiveRuns: number;
+  conclusiveReviewedRuns: number;
   reviewedRuns: number;
   passRate: number | null;
+  humanVerifiedPassRate: number | null;
   avgFactMatchRate: number | null;
   avgCitationValidityRate: number | null;
   abstentionAccuracy: number | null;
@@ -169,6 +174,7 @@ export interface AggregateMetrics {
   needsReviewCount: number;
   passRate: number | null;
   automatedPassRate: number | null;
+  conclusiveReviewedCount: number;
   reviewedCount: number;
   manualReviewCoverage: number | null;
   humanVerifiedPassRate: number | null;

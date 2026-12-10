@@ -100,10 +100,17 @@ export function importBundleFromJson(rawJson: string): ImportBundleResult {
   if (!Array.isArray(rawCustomCases)) {
     errors.push('"customCases" must be an array when provided.');
   } else {
+    const seenCustomCaseIds = new Set<string>();
     rawCustomCases.forEach((c) => {
       const check = validateBenchmarkCase(c);
       if (!check.valid) {
         errors.push(...check.errors);
+      } else if (isRecord(c) && typeof c.id === 'string') {
+        const lowerId = c.id.trim().toLowerCase();
+        if (seenCustomCaseIds.has(lowerId)) {
+          errors.push(`Duplicate customCase id "${c.id}".`);
+        }
+        seenCustomCaseIds.add(lowerId);
       }
     });
   }
@@ -130,72 +137,81 @@ export function importBundleFromJson(rawJson: string): ImportBundleResult {
 
   // Deterministic recomputation where a matching case snapshot or current dataset version exists.
   // Historical runs from older dataset versions without a snapshot are preserved verbatim.
-  const finalRuns: EvaluationRun[] = validatedRuns.map((run) => {
-    const bundleDatasetVersion =
-      typeof parsed.benchmarkDatasetVersion === 'string'
-        ? parsed.benchmarkDatasetVersion
-        : null;
-    const effectiveDatasetVersion =
-      run.benchmarkDatasetVersion ?? (run.isCustomCase ? null : bundleDatasetVersion);
+  let finalRuns: EvaluationRun[];
+  try {
+    finalRuns = validatedRuns.map((run) => {
+      const bundleDatasetVersion =
+        typeof parsed.benchmarkDatasetVersion === 'string'
+          ? parsed.benchmarkDatasetVersion
+          : null;
+      const effectiveDatasetVersion =
+        run.benchmarkDatasetVersion ?? (run.isCustomCase ? null : bundleDatasetVersion);
 
-    if (run.caseSnapshot) {
-      const recomputed = evaluateCase(run.caseSnapshot, run.rawResponse);
-      const changed = recomputed.status !== run.evaluation.status;
-      if (changed) {
+      if (run.caseSnapshot) {
+        const recomputed = evaluateCase(run.caseSnapshot, run.rawResponse);
+        const changed = recomputed.status !== run.evaluation.status;
+        if (changed) {
+          warnings.push(
+            `Run ${run.runId} (${run.caseId}): recomputed deterministic status changed from "${run.evaluation.status}" to "${recomputed.status}" under engine v${EVALUATION_ENGINE_VERSION}.`,
+          );
+        }
+        return {
+          ...run,
+          benchmarkDatasetVersion: effectiveDatasetVersion,
+          evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+          evaluation: recomputed,
+          recomputationNote: changed
+            ? `Recomputed on import from caseSnapshot (was "${run.evaluation.status}").`
+            : run.recomputationNote,
+        };
+      }
+
+      const matchingCase = getBenchmarkById(run.caseId, customCases);
+      const sameDatasetVersion =
+        effectiveDatasetVersion === BENCHMARK_DATASET_VERSION ||
+        (run.isCustomCase && matchingCase !== undefined);
+
+      if (matchingCase && sameDatasetVersion) {
+        const recomputed = evaluateCase(matchingCase, run.rawResponse);
+        const changed = recomputed.status !== run.evaluation.status;
+        if (changed) {
+          warnings.push(
+            `Run ${run.runId} (${run.caseId}): recomputed deterministic status changed from "${run.evaluation.status}" to "${recomputed.status}".`,
+          );
+        }
+        return {
+          ...run,
+          benchmarkDatasetVersion: effectiveDatasetVersion,
+          evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
+          evaluation: recomputed,
+          recomputationNote: changed
+            ? `Recomputed on import against dataset v${BENCHMARK_DATASET_VERSION}.`
+            : run.recomputationNote,
+        };
+      }
+
+      if (matchingCase && effectiveDatasetVersion !== BENCHMARK_DATASET_VERSION) {
         warnings.push(
-          `Run ${run.runId} (${run.caseId}): recomputed deterministic status changed from "${run.evaluation.status}" to "${recomputed.status}" under engine v${EVALUATION_ENGINE_VERSION}.`,
+          `Run ${run.runId} (${run.caseId}) belongs to dataset version "${effectiveDatasetVersion ?? 'unversioned/v1'}" without a caseSnapshot; preserved historical evaluation without reinterpreting against v${BENCHMARK_DATASET_VERSION}.`,
+        );
+      } else if (!matchingCase) {
+        warnings.push(
+          `Run ${run.runId} (${run.caseId}) has no matching caseSnapshot or local benchmark definition; preserved imported evaluation.`,
         );
       }
+
       return {
         ...run,
         benchmarkDatasetVersion: effectiveDatasetVersion,
-        evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
-        evaluation: recomputed,
-        recomputationNote: changed
-          ? `Recomputed on import from caseSnapshot (was "${run.evaluation.status}").`
-          : run.recomputationNote,
       };
-    }
-
-    const matchingCase = getBenchmarkById(run.caseId, customCases);
-    const sameDatasetVersion =
-      effectiveDatasetVersion === BENCHMARK_DATASET_VERSION ||
-      (run.isCustomCase && matchingCase !== undefined);
-
-    if (matchingCase && sameDatasetVersion) {
-      const recomputed = evaluateCase(matchingCase, run.rawResponse);
-      const changed = recomputed.status !== run.evaluation.status;
-      if (changed) {
-        warnings.push(
-          `Run ${run.runId} (${run.caseId}): recomputed deterministic status changed from "${run.evaluation.status}" to "${recomputed.status}".`,
-        );
-      }
-      return {
-        ...run,
-        benchmarkDatasetVersion: effectiveDatasetVersion,
-        evaluationEngineVersion: EVALUATION_ENGINE_VERSION,
-        evaluation: recomputed,
-        recomputationNote: changed
-          ? `Recomputed on import against dataset v${BENCHMARK_DATASET_VERSION}.`
-          : run.recomputationNote,
-      };
-    }
-
-    if (matchingCase && effectiveDatasetVersion !== BENCHMARK_DATASET_VERSION) {
-      warnings.push(
-        `Run ${run.runId} (${run.caseId}) belongs to dataset version "${effectiveDatasetVersion ?? 'unversioned/v1'}" without a caseSnapshot; preserved historical evaluation without reinterpreting against v${BENCHMARK_DATASET_VERSION}.`,
-      );
-    } else if (!matchingCase) {
-      warnings.push(
-        `Run ${run.runId} (${run.caseId}) has no matching caseSnapshot or local benchmark definition; preserved imported evaluation.`,
-      );
-    }
-
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unexpected evaluation recomputation failure.';
     return {
-      ...run,
-      benchmarkDatasetVersion: effectiveDatasetVersion,
+      ok: false,
+      errors: [`Failed to recompute imported run(s): ${message}`],
     };
-  });
+  }
 
   if (finalRuns.length === 0 && customCases.length === 0) {
     warnings.push('Imported bundle contained 0 evaluation runs and 0 custom cases.');

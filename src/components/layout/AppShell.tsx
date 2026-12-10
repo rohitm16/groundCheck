@@ -237,7 +237,7 @@ export function AppShell({
       <footer className="border-t border-slate-200 bg-white py-4 text-xs text-slate-500">
         <div className="mx-auto flex max-w-7xl flex-col gap-1 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <span>
-            GroundCheck v0.2.0 — Deterministic Grounding Screening &amp; Human Audit Harness (MIT License)
+            GroundCheck v0.2.1 — Deterministic Grounding Screening &amp; Human Audit Harness (MIT License)
           </span>
           <span>
             Local browser storage only · No backend · Manual Grok Chat import workflow

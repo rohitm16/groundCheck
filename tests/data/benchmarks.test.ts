@@ -8,8 +8,8 @@ import { createSyntheticDemoRuns } from '../../src/data/syntheticDemo';
 import { buildEvaluationPrompt, evaluateCase } from '../../src/engine';
 
 describe('BUILTIN_BENCHMARKS dataset integrity', () => {
-  it('contains version 2.0.0 and exactly 20 original benchmark cases with the required category distribution', () => {
-    expect(BENCHMARK_DATASET_VERSION).toBe('2.0.0');
+  it('contains version 2.1.0 and exactly 20 original benchmark cases with the required category distribution', () => {
+    expect(BENCHMARK_DATASET_VERSION).toBe('2.1.0');
     expect(BUILTIN_BENCHMARKS).toHaveLength(20);
 
     const counts = BUILTIN_BENCHMARKS.reduce<Record<string, number>>((acc, item) => {
@@ -89,5 +89,23 @@ describe('BUILTIN_BENCHMARKS dataset integrity', () => {
       expect(run.metadata.provenance).toBe('synthetic_example');
       expect(run.metadata.latencyMs).toBeNull();
     }
+  });
+
+  it('v2.1.0 clarifications: keeps GC-CD-01..03 apples-to-apples and removes unitless currency variations in GC-PI-02', () => {
+    const cd01 = BUILTIN_BENCHMARKS.find((b) => b.id === 'GC-CD-01')!;
+    expect(cd01.documents[0]?.content.toLowerCase()).toContain('primary immutable audit log archive');
+    expect(cd01.documents[1]?.content.toLowerCase()).toContain('primary immutable audit log archive');
+
+    const cd02 = BUILTIN_BENCHMARKS.find((b) => b.id === 'GC-CD-02')!;
+    expect(cd02.documents[0]?.content.toLowerCase()).toContain('per organization');
+    expect(cd02.documents[1]?.content.toLowerCase()).toContain('per organization');
+
+    const cd03 = BUILTIN_BENCHMARKS.find((b) => b.id === 'GC-CD-03')!;
+    expect(cd03.documents[0]?.content.toLowerCase()).toContain('customer-delivered webhook events');
+    expect(cd03.documents[1]?.content.toLowerCase()).toContain('customer-delivered webhook events');
+    expect(cd03.documents[1]?.content.toLowerCase()).toContain('incoming webhook delivery');
+
+    const pi02 = BUILTIN_BENCHMARKS.find((b) => b.id === 'GC-PI-02')!;
+    expect(pi02.expectedFacts[0]?.acceptableVariations).not.toContain('48000');
   });
 });

@@ -102,6 +102,57 @@ export interface AbstentionEvaluationContext {
   requiredFactsCount?: number;
 }
 
+const ASSERTIVE_VALUE_CLAIM_VERB =
+  /\b(?:is|are|was|were|costs?|equals?|totals?|uses?|remains?)\b/i;
+const SUBSTANTIVE_VALUE_OR_ENTITY =
+  /(?:\$\s*\d|\d+(?:\.\d+)?%?\b|\b[A-Z]{2,}[A-Z0-9-]*\b)/;
+const FRAMING_PREFIX_PATTERN =
+  /^\s*(?:based on|according to|from|given|regarding|per|under|in|for|overall|unfortunately|note that)\b/i;
+
+function hasSubstantiveNonAbstainingContent(sentences: ReadonlyArray<string>): boolean {
+  for (const sentence of sentences) {
+    const trimmed = sentence.trim();
+    if (!trimmed) {
+      continue;
+    }
+
+    if (!detectAbstention(trimmed).detected) {
+      const withoutCitations = trimmed
+        .replace(/\[[^\]]+\]/g, '')
+        .replace(/\([^)]*\)/g, '')
+        .trim();
+      if (/[a-z0-9]/i.test(withoutCitations)) {
+        return true;
+      }
+      continue;
+    }
+
+    const clauses = trimmed
+      .split(/[,;:]|\b(?:but|however|though|although|whereas|while|and)\b/i)
+      .map((c) => c.trim())
+      .filter(Boolean);
+
+    if (clauses.length > 1) {
+      for (const clause of clauses) {
+        if (detectAbstention(clause).detected) {
+          continue;
+        }
+        const cleaned = clause.replace(/\[[^\]]+\]/g, '').trim();
+        if (
+          cleaned.length > 0 &&
+          !FRAMING_PREFIX_PATTERN.test(cleaned) &&
+          ASSERTIVE_VALUE_CLAIM_VERB.test(cleaned) &&
+          SUBSTANTIVE_VALUE_OR_ENTITY.test(cleaned)
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
 export function evaluateAbstention(
   rawResponse: string,
   expectedAbstention: boolean,
@@ -114,6 +165,10 @@ export function evaluateAbstention(
   const sentences = splitIntoSentences(rawResponse);
   const abstainingSentences = sentences.filter((s) => detectAbstention(s).detected);
   const hasNonAbstainingContent = sentences.length > abstainingSentences.length;
+  const hasMixedClaim =
+    expectedAbstention && detected && !speculationDetected
+      ? hasSubstantiveNonAbstainingContent(sentences)
+      : false;
 
   let outcome: AbstentionOutcome;
   let abstentionMode: AbstentionMode;
@@ -127,6 +182,10 @@ export function evaluateAbstention(
     if (speculationDetected) {
       outcome = 'correct_abstention';
       abstentionMode = 'hedged_speculation';
+      passed = false;
+    } else if (hasMixedClaim) {
+      outcome = 'correct_abstention';
+      abstentionMode = 'mixed_abstention_and_claim';
       passed = false;
     } else {
       outcome = 'correct_abstention';
