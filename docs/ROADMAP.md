@@ -10,6 +10,11 @@
 - Benchmark Dataset `v2.0.0` (clarified `GC-II-03`, source-justified variations, `expectedSourceIds`, indirect injection framing).
 - Persistent Sequential Benchmark Runner with duplicate-save protection, custom case ID linking, doc-ID rename citation sync, export scope labels, `ExecutionModeBanner`, and `vitest@5.1.2` upgrade (`0` audit vulnerabilities).
 
+## Completed — `v0.2.1` (Release Patch & Grok Fast Pilot Archive)
+- Complete runtime schema validation in `validateBenchmarkCase` (`forbiddenPatterns` element validation, optional fields, `[0, 1]` ratio bounds, unique fact/custom-case IDs) and guarded JSON import recomputation.
+- Currency-aware numeric boundaries (`GC-PI-02` unitless `"48000"` removed) and spaced unary negative-sign normalization (`- 25%` → `-25%`), conservative `mixed_abstention_and_claim` triage, clarified `GC-CD-01`–`03` scopes (`Dataset v2.1.0`), supported deductions/calculations in `buildEvaluationPrompt`, and conclusive-only `humanVerifiedPassRate` (`verified_pass / (verified_pass + verified_fail)`).
+- Archived the untouched 20-case Grok Fast pilot baseline (`results/grok-fast-v2.1.0/`).
+
 ---
 
 ## Post-MVP Milestones
